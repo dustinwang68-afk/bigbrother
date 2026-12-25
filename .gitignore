@@ -3,3 +3,8 @@ dist
 .env
 *.local
 .DS_Store
+# tsc -b 编译产物，不应提交：源码只保留 vite.config.ts 一份，
+# 避免 Vite 误读旧的 .js 编译缓存导致配置不生效
+vite.config.js
+vite.config.d.ts
+*.tsbuildinfo
