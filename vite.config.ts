@@ -6,7 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 // GitHub Pages 项目页部署在 /<repo>/ 子路径下，不是域名根路径，
 // 所以这里需要显式告诉 Vite 和 PWA 插件这个子路径前缀。
 // 本地 `npm run dev` 不受影响（dev server 永远跑在根路径）。
-const BASE_PATH = '/bigbrother/';
+const BASE_PATH = '/big-brother-sim/';
 
 export default defineConfig({
   base: BASE_PATH,
