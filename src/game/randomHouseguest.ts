@@ -37,15 +37,23 @@ function randomStat(min = 25, max = 95): number {
 
 export type RandomHouseguestDraft = Omit<HouseguestProfile, 'id' | 'createdAt' | 'updatedAt' | 'seasonHistory'>;
 
-export function generateRandomHouseguestDraft(): RandomHouseguestDraft {
+/**
+ * existingNames：房客库里已经存在的姓名，随机生成时会尽量避开，防止出现两位不同的房客
+ * 重名——重名不会导致游戏逻辑出错（内部始终按 id 区分），但会让日志读起来像是"同一个人"，容易误解。
+ */
+export function generateRandomHouseguestDraft(existingNames: string[] = []): RandomHouseguestDraft {
   const tagCount = 1 + Math.floor(Math.random() * MAX_PERSONALITY_TAGS);
   const tags = pickMany(PERSONALITY_TRAITS.map((t) => t.id), tagCount);
   const hobbyGroupCount = 1 + Math.floor(Math.random() * 2);
   const hobbyGroups = pickMany(HOBBY_KEYWORD_GROUPS, hobbyGroupCount);
   const hobbies = hobbyGroups.map((g) => g[0]).join('、');
 
+  const usedNames = new Set(existingNames);
+  const availableNames = NAME_POOL.filter((n) => !usedNames.has(n));
+  const name = availableNames.length > 0 ? pickOne(availableNames) : `${pickOne(NAME_POOL)}${Math.floor(Math.random() * 90 + 10)}`;
+
   return {
-    name: pickOne(NAME_POOL),
+    name,
     age: randomStat(19, 55),
     occupation: pickOne(OCCUPATION_POOL),
     personality: '',

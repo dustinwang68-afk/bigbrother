@@ -134,6 +134,8 @@ export interface WeekState {
   vetoCompetitors: string[]; // 长度 0 或最多 6
   vetoHolder: string | null;
   vetoUsed: boolean;
+  /** Veto 被使用时救下的那位提名人 id（未使用或未到该阶段时为 null） */
+  vetoSavedId: string | null;
   replacementNominee: string | null;
   votes: Vote[];
   evictedId: string | null;

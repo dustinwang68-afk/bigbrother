@@ -101,7 +101,8 @@ export function HouseguestPoolPage() {
   }
 
   function handleRandomize() {
-    const generated = generateRandomHouseguestDraft();
+    const existingNames = (profiles ?? []).filter((p) => p.id !== editingId).map((p) => p.name);
+    const generated = generateRandomHouseguestDraft(existingNames);
     setDraft((d) => ({ ...generated, avatarDataUrl: d.avatarDataUrl }));
   }
 

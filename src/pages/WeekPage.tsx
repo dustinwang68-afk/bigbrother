@@ -23,6 +23,21 @@ function nameOf(houseguests: { id: string; name: string }[], id: string | null) 
   return houseguests.find((h) => h.id === id)?.name ?? id;
 }
 
+/** 每个节点对应按钮点下去时，游戏内部到底是怎么判定结果的——给玩家一个简短说明 */
+const PHASE_EXPLAINER: Record<string, string> = {
+  hoh_competition:
+    '规则：每位房客的综合实力分（体力 50% + 智力 30% + 社交 20%，"好胜"标签额外加成）越高，加权随机胜出的概率越大——不是分数最高者 100% 必胜，但大概率赢。',
+  nomination: '规则：HOH 不能提名自己，会综合考虑威胁程度、联盟关系、信任/仇恨值等因素，AI 自动选出 2 位提名人。',
+  freeroam: '规则：没有赛制任务，房客之间随机发生偶遇，社交力、性格标签（外向/内向）、共同爱好都会影响这次好感度的升温幅度。',
+  safety_competition:
+    '规则：HOH 本周安全，不参加保卫战。其余房客里综合实力分最低的若干位（默认 2 位）本周成为贫民，要住进贫民房，没有食物/洗澡权利，心情和饱腹感会每天下降。',
+  veto_competition: '规则：HOH + 2 位提名人 + 最多 3 位随机其他房客参赛（人数不足则相应减少），综合实力分越高胜出概率越大。',
+  veto_decision:
+    '规则：Veto 得主决定是否使用否决权救下一位提名人；若使用，原提名人中留下的那位继续留在提名席，HOH 会在剩余房客（不含 HOH、Veto 得主、两位原提名人）中选一位替补提名人。',
+  voting: '规则：除 HOH 和提名人以外的所有在住房客投票，得票多者出局；如果平票，由 HOH 投决胜票决定。',
+  final_jury_vote: '规则：只剩最后 2 人时，陪审团成员会根据信任、仇恨与历史恩怨对两位决赛者投票，得票多者获胜。',
+};
+
 interface NextAction {
   label: string;
   run: (season: Season, rng: RNG) => Season;
@@ -100,7 +115,9 @@ export function WeekPage() {
     }
     if (lastWeek.vetoHolder) lines.push(`${nameOfFn(lastWeek.vetoHolder)} 赢得 Veto`);
     if (lastWeek.vetoUsed) {
-      lines.push(`Veto 被使用，替补提名人是 ${nameOfFn(lastWeek.replacementNominee)}`);
+      lines.push(
+        `Veto 被使用，救下了 ${nameOfFn(lastWeek.vetoSavedId)}，替补提名人是 ${nameOfFn(lastWeek.replacementNominee)}`
+      );
     } else if (lastWeek.currentDay >= 5) {
       lines.push('Veto 未被使用');
     }
@@ -115,6 +132,13 @@ export function WeekPage() {
 
   const activeCount = getActiveHouseguests(season).length;
   const canAdvance = season.status !== 'completed' && activeCount >= 2 && season.houseguests.length >= 3 && !!nextAction;
+  const explainerPhase =
+    !lastWeek || lastWeek.phase === 'week_complete'
+      ? isFinalTwo(season)
+        ? 'final_jury_vote'
+        : 'hoh_competition'
+      : lastWeek.phase;
+  const explainer = PHASE_EXPLAINER[explainerPhase];
 
   async function handleAdvance() {
     if (!nextAction) return;
@@ -158,6 +182,10 @@ export function WeekPage() {
         >
           {advancing ? '推进中…' : isFinalTwo(season) && lastWeek?.phase !== 'final_jury_vote' ? '开始终局陪审团投票' : nextAction?.label ?? '—'}
         </button>
+      )}
+
+      {season.status !== 'completed' && explainer && (
+        <p className="mb-4 rounded-xl bg-white/5 px-3 py-2 text-xs leading-relaxed text-white/50">{explainer}</p>
       )}
 
       <p className="mb-4 text-xs text-white/40">

@@ -94,6 +94,7 @@ export function startWeek(season: Season): Season {
       vetoCompetitors: [],
       vetoHolder: null,
       vetoUsed: false,
+      vetoSavedId: null,
       replacementNominee: null,
       votes: [],
       evictedId: null,
@@ -117,6 +118,7 @@ export function startWeek(season: Season): Season {
     vetoCompetitors: [],
     vetoHolder: null,
     vetoUsed: false,
+    vetoSavedId: null,
     replacementNominee: null,
     votes: [],
     evictedId: null,
@@ -242,9 +244,11 @@ export function runSafetyCompetition(season: Season, rng: RNG, numHaveNots = 2):
   assertPhase(week, 'safety_competition');
 
   const active = getActiveHouseguests(season);
-  const scored = active.map((h) => ({ id: h.id, score: getCompetitionScore(h) + rng.next() * 30 }));
+  // HOH 本周安全，不参加保卫战，也不会成为贫民
+  const candidates = active.filter((h) => h.id !== week.hohId);
+  const scored = candidates.map((h) => ({ id: h.id, score: getCompetitionScore(h) + rng.next() * 30 }));
   scored.sort((a, b) => a.score - b.score);
-  const loserCount = Math.min(numHaveNots, Math.max(0, active.length - 1));
+  const loserCount = Math.min(numHaveNots, candidates.length);
   const haveNotIds = scored.slice(0, loserCount).map((s) => s.id);
   const haveNotSet = new Set(haveNotIds);
 
@@ -318,12 +322,21 @@ export function vetoDecision(season: Season, rng: RNG): Season {
   const decision = decideVetoUsage(context, rng);
 
   if (!decision.useVeto) {
-    return replaceCurrentWeek(applyDailyNeeds(season), { ...week, vetoUsed: false, phase: 'freeroam', currentDay: 6 });
+    return replaceCurrentWeek(applyDailyNeeds(season), {
+      ...week,
+      vetoUsed: false,
+      vetoSavedId: null,
+      phase: 'freeroam',
+      currentDay: 6,
+    });
   }
 
   const savedId = decision.saveId!;
   const remainingNomineeId = week.nominees.find((id) => id !== savedId)!;
-  const pool = active.filter((h) => h.id !== hoh.id && h.id !== savedId && h.id !== remainingNomineeId);
+  // 替补提名人不能是：HOH 本人、已被救下的人、原本就留在提名席上的那位，也不能是本周 Veto 得主自己
+  const pool = active.filter(
+    (h) => h.id !== hoh.id && h.id !== savedId && h.id !== remainingNomineeId && h.id !== vetoHolder.id
+  );
 
   if (pool.length === 0) {
     throw new Error('weekFlow: 没有可用的替补提名人选');
@@ -367,6 +380,7 @@ export function vetoDecision(season: Season, rng: RNG): Season {
   return replaceCurrentWeek(applyDailyNeeds(nextSeason), {
     ...week,
     vetoUsed: true,
+    vetoSavedId: savedId,
     replacementNominee: replacementId,
     nominees: [remainingNomineeId, replacementId],
     phase: 'freeroam',

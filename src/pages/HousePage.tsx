@@ -168,34 +168,68 @@ export function HousePage() {
             <span className="absolute left-1 top-1 rounded bg-black/30 px-1 text-[10px] text-white/80">
               {room.name}
             </span>
-            <div className="flex h-full w-full flex-wrap items-end justify-center gap-1 p-1 pt-4">
-              {(byRoom.get(room.id) ?? []).map((h) => (
-                <div
-                  key={h.id}
-                  title={`${h.name} · 心情${h.mood} 饱腹${h.satiety}${h.isHaveNot ? ' · 贫民' : ''}`}
-                  className={`flex h-6 w-6 items-center justify-center overflow-hidden rounded-full border text-[10px] font-medium ${
-                    h.isHaveNot ? 'border-rose-400' : week?.hohId === h.id ? 'border-amber-300' : 'border-white/40'
-                  } bg-brand-dark`}
-                >
-                  {h.avatarDataUrl ? (
-                    <img src={h.avatarDataUrl} alt={h.name} className="h-full w-full object-cover" />
-                  ) : (
-                    initials(h.name)
-                  )}
-                </div>
-              ))}
+            <div className="flex h-full w-full flex-wrap content-end items-end justify-center gap-1.5 p-1 pt-4">
+              {(byRoom.get(room.id) ?? []).map((h) => {
+                const worstStat = Math.min(h.mood, h.satiety);
+                const dotColor = worstStat < 30 ? 'bg-red-500' : worstStat < 60 ? 'bg-yellow-400' : 'bg-green-500';
+                return (
+                  <div key={h.id} className="flex flex-col items-center" style={{ width: 34 }}>
+                    <div className="relative">
+                      <div
+                        title={`${h.name} · 心情${h.mood} 饱腹${h.satiety}${h.isHaveNot ? ' · 贫民' : ''}`}
+                        className={`flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border-2 text-[10px] font-medium ${
+                          h.isHaveNot ? 'border-rose-400' : week?.hohId === h.id ? 'border-amber-300' : 'border-white/40'
+                        } bg-brand-dark`}
+                      >
+                        {h.avatarDataUrl ? (
+                          <img src={h.avatarDataUrl} alt={h.name} className="h-full w-full object-cover" />
+                        ) : (
+                          initials(h.name)
+                        )}
+                      </div>
+                      <span
+                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-black/40 ${dotColor}`}
+                      />
+                    </div>
+                    <span className="mt-0.5 max-w-[34px] truncate text-center text-[9px] leading-tight text-white/70">
+                      {h.name}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         ))}
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2">
-        {activeHouseguests.map((h) => (
-          <div key={h.id} className="flex items-center gap-1 rounded-full bg-white/5 px-2 py-1 text-[11px]">
-            <span className={h.isHaveNot ? 'text-rose-300' : 'text-white/70'}>{h.name}</span>
-            <span className="text-white/40">心{h.mood} 饱{h.satiety}</span>
-          </div>
-        ))}
+      <div className="mb-2 flex items-center gap-3 px-1 text-[10px] text-white/40">
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-green-500" /> 状态良好
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-yellow-400" /> 心情/饱腹偏低
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-red-500" /> 心情/饱腹过低
+        </span>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {activeHouseguests.map((h) => {
+          const roomId = positions[h.id] ?? (h.isHaveNot ? HAVE_NOT_ROOM_ID : DEFAULT_ROOM_ID);
+          const roomName = getRoom(roomId)?.name ?? '未知';
+          return (
+            <div key={h.id} className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-1.5 text-[11px]">
+              <span className={h.isHaveNot ? 'text-rose-300' : 'text-white/80'}>
+                {h.name}
+                {week?.hohId === h.id && <span className="ml-1 text-amber-300">HOH</span>}
+                {h.isHaveNot && <span className="ml-1 text-rose-300">贫民</span>}
+              </span>
+              <span className="text-white/40">
+                {roomName} · 心{h.mood} 饱{h.satiety}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

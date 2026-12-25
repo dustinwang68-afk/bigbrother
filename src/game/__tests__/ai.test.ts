@@ -175,6 +175,7 @@ describe('jury: 惩罚"沾血记录"', () => {
         vetoCompetitors: [],
         vetoHolder: null,
         vetoUsed: false,
+        vetoSavedId: null,
         replacementNominee: null,
         votes: [],
         evictedId: 'someoneElse',

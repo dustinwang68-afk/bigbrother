@@ -271,6 +271,57 @@ describe('weekFlow: 保卫战与贫民心情/饱腹感', () => {
   });
 });
 
+describe('weekFlow: HOH 本周安全，不参加保卫战', () => {
+  it('在多个随机种子下，haveNotIds 永远不包含 hohId', () => {
+    for (let seedIndex = 0; seedIndex < 15; seedIndex++) {
+      const season = makeSeason(9);
+      const rng = createSeededRng(`hoh-safe-seed-${seedIndex}`);
+
+      let next = startWeek(season);
+      next = runHohCompetition(next, rng);
+      next = nominate(next, rng);
+      next = runFreeroamDay(next, rng);
+      next = runSafetyCompetition(next, rng);
+
+      const week = next.weeks[0];
+      expect(week.haveNotIds).not.toContain(week.hohId);
+      const hoh = next.houseguests.find((h) => h.id === week.hohId)!;
+      expect(hoh.isHaveNot).toBe(false);
+    }
+  });
+});
+
+describe('weekFlow: Veto 替补提名人规则', () => {
+  it('替补提名人不会是 HOH、原提名人或 Veto 得主自己，且会记录被救下的人', () => {
+    for (let seedIndex = 0; seedIndex < 15; seedIndex++) {
+      const season = makeSeason(9);
+      const rng = createSeededRng(`veto-replacement-seed-${seedIndex}`);
+
+      let next = startWeek(season);
+      next = runHohCompetition(next, rng);
+      next = nominate(next, rng);
+      const originalNominees = next.weeks[0].nominees;
+      next = runFreeroamDay(next, rng);
+      next = runSafetyCompetition(next, rng);
+      next = runVetoCompetition(next, rng);
+      const vetoHolderId = next.weeks[0].vetoHolder!;
+      next = vetoDecision(next, rng);
+
+      const week = next.weeks[0];
+      if (week.vetoUsed) {
+        expect(week.vetoSavedId).not.toBeNull();
+        expect(originalNominees).toContain(week.vetoSavedId);
+        expect(week.replacementNominee).not.toBe(week.hohId);
+        expect(week.replacementNominee).not.toBe(vetoHolderId);
+        expect(originalNominees).not.toContain(week.replacementNominee);
+      } else {
+        expect(week.vetoSavedId).toBeNull();
+        expect(week.nominees).toEqual(originalNominees);
+      }
+    }
+  });
+});
+
 describe('weekFlow: 可复现性', () => {
   it('同一个 seed 跑两次完整流程，结果完全一致', () => {
     const seasonA = makeSeason(8);
