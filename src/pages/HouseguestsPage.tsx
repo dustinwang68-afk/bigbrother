@@ -42,12 +42,21 @@ export function HouseguestsPage() {
       <h1 className="mb-4 text-xl font-bold">房客名单</h1>
       <div className="mb-6 flex flex-col gap-2">
         {season.houseguests.map((h) => (
-          <div key={h.id} className="flex items-center justify-between rounded-xl bg-white/5 px-4 py-3">
-            <div>
-              <p className="font-medium">{h.name}</p>
-              <p className="text-xs text-white/50">竞赛实力 {h.competitionSkill}</p>
+          <div key={h.id} className="flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3">
+            <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-white/10">
+              {h.avatarDataUrl && <img src={h.avatarDataUrl} alt={h.name} className="h-full w-full object-cover" />}
             </div>
-            <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs">{STATUS_LABEL[h.status] ?? h.status}</span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-medium">
+                {h.name} <span className="text-xs text-white/40">· {h.age} 岁</span>
+              </p>
+              <p className="truncate text-xs text-white/50">{h.occupation || '职业未填写'}</p>
+              <p className="truncate text-xs text-white/40">
+                智{h.intelligence} 体{h.physical} 社{h.social}
+                {h.personality ? ` · ${h.personality}` : ''}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-xs">{STATUS_LABEL[h.status] ?? h.status}</span>
           </div>
         ))}
       </div>

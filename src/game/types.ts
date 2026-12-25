@@ -4,13 +4,51 @@
 
 export type HouseguestStatus = 'active' | 'evicted' | 'jury' | 'winner' | 'runner_up';
 
-export interface Houseguest {
+/**
+ * 房客库中的档案（跨赛季持久保存，独立于任何一季的游戏数据）。
+ * 每次把房客加入某一季时，会从这里复制一份快照（见 Houseguest），
+ * 赛季内的数值变化（好感度、仇恨值等不直接存在这里）不会反向影响库里的原始档案，
+ * 这样同一位房客可以反复参加"全明星"赛季，每次都是一份独立的快照。
+ */
+export interface HouseguestProfile {
   id: string;
   name: string;
-  archetype: string;
-  competitionSkill: number; // 0-100
+  age: number;
+  occupation: string; // 职业
+  personality: string; // 性格（自由文本，如"好胜、敏感、重情义"）
+  hobbies: string; // 爱好（自由文本）
+  avatarDataUrl: string | null; // 圆形裁剪后的头像，base64 data URL
+  intelligence: number; // 智力 0-100
+  physical: number; // 体力 0-100
+  social: number; // 社交力 0-100
+  createdAt: string;
+  updatedAt: string;
+  /** 历史参赛记录：参加过的赛季 id 列表，用于全明星赛季筛选/展示 */
+  seasonHistory: string[];
+}
+
+/** 房客在某一季里的游戏内快照：复制自 HouseguestProfile + 本季专属的游戏状态 */
+export interface Houseguest {
+  id: string;
+  poolProfileId: string | null; // 对应房客库档案 id（理论上总是有值；为空代表历史数据迁移前的旧记录）
+  name: string;
+  age: number;
+  occupation: string;
+  personality: string;
+  hobbies: string;
+  avatarDataUrl: string | null;
+  intelligence: number; // 0-100
+  physical: number; // 0-100
+  social: number; // 0-100
   status: HouseguestStatus;
   evictedWeek: number | null;
+  /** 当前所在房间 id（供房屋可视化使用，自由活动阶段会变化） */
+  currentRoom?: string;
+}
+
+/** 竞赛/受尊重程度所用的综合实力分：体力权重最高，其次智力，社交力略微加成 */
+export function getCompetitionScore(h: Houseguest): number {
+  return h.physical * 0.5 + h.intelligence * 0.3 + h.social * 0.2;
 }
 
 export interface Relationship {
@@ -42,6 +80,7 @@ export type WeekPhase =
   | 'not_started'
   | 'hoh_competition'
   | 'nomination'
+  | 'freeroam' // 第 3 / 6 天的自由活动日，没有赛制节点，仅供房客闲逛
   | 'veto_competition'
   | 'veto_decision'
   | 'voting'
@@ -50,9 +89,26 @@ export type WeekPhase =
   | 'week_complete'
   | 'final_jury_vote';
 
+/**
+ * 一周 7 天对应的节点安排（由玩家手动点击推进，不会自动连续执行）：
+ * 第1天 HOH 竞赛 → 第2天 提名仪式 → 第3天 自由活动 → 第4天 Veto 竞赛 →
+ * 第5天 Veto 仪式 → 第6天 自由活动 → 第7天 淘汰会议（投票+驱逐+陪审团更新一次性完成）
+ */
+export const DAY_PHASE_LABEL: Record<number, string> = {
+  1: 'HOH 竞赛',
+  2: '提名仪式',
+  3: '自由活动日',
+  4: 'Veto 竞赛',
+  5: 'Veto 仪式',
+  6: '自由活动日',
+  7: '淘汰会议',
+};
+
 export interface WeekState {
   week: number;
   phase: WeekPhase;
+  /** 本周第几天，1-7；freeroam 阶段为 3 或 6 */
+  currentDay: number;
   hohId: string | null;
   nominees: string[]; // 长度 0 或 2
   vetoCompetitors: string[]; // 长度 0 或最多 6

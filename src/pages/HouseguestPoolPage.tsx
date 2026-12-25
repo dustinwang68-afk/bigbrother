@@ -1,0 +1,257 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { EmptyState } from '../components/EmptyState';
+import { LoadingSkeleton } from '../components/LoadingSkeleton';
+import { AvatarCropUpload } from '../components/AvatarCropUpload';
+import {
+  deleteHouseguestProfile,
+  listHouseguestProfiles,
+  putHouseguestProfile,
+} from '../lib/db/indexedDb';
+import type { HouseguestProfile } from '../game/types';
+
+type DraftProfile = Omit<HouseguestProfile, 'id' | 'createdAt' | 'updatedAt' | 'seasonHistory'>;
+
+const EMPTY_DRAFT: DraftProfile = {
+  name: '',
+  age: 25,
+  occupation: '',
+  personality: '',
+  hobbies: '',
+  avatarDataUrl: null,
+  intelligence: 50,
+  physical: 50,
+  social: 50,
+};
+
+function StatSlider({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="mb-3">
+      <div className="mb-1 flex items-center justify-between text-xs text-white/60">
+        <span>{label}</span>
+        <span>{value}</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full"
+      />
+    </div>
+  );
+}
+
+export function HouseguestPoolPage() {
+  const navigate = useNavigate();
+  const [profiles, setProfiles] = useState<HouseguestProfile[] | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null); // null = 未打开编辑；'new' = 新建
+  const [draft, setDraft] = useState<DraftProfile>(EMPTY_DRAFT);
+  const [saving, setSaving] = useState(false);
+
+  async function reload() {
+    setProfiles(await listHouseguestProfiles());
+  }
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  function openCreate() {
+    setDraft(EMPTY_DRAFT);
+    setEditingId('new');
+  }
+
+  function openEdit(p: HouseguestProfile) {
+    setDraft({
+      name: p.name,
+      age: p.age,
+      occupation: p.occupation,
+      personality: p.personality,
+      hobbies: p.hobbies,
+      avatarDataUrl: p.avatarDataUrl,
+      intelligence: p.intelligence,
+      physical: p.physical,
+      social: p.social,
+    });
+    setEditingId(p.id);
+  }
+
+  async function handleSave() {
+    if (!draft.name.trim()) {
+      window.alert('请填写姓名');
+      return;
+    }
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      if (editingId === 'new') {
+        const profile: HouseguestProfile = {
+          ...draft,
+          id: crypto.randomUUID(),
+          createdAt: now,
+          updatedAt: now,
+          seasonHistory: [],
+        };
+        await putHouseguestProfile(profile);
+      } else if (editingId) {
+        const existing = profiles?.find((p) => p.id === editingId);
+        if (existing) {
+          await putHouseguestProfile({ ...existing, ...draft, updatedAt: now });
+        }
+      }
+      setEditingId(null);
+      await reload();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(id: string) {
+    if (!window.confirm('确定删除这位房客的档案吗？已参加过的赛季内数据不受影响。')) return;
+    await deleteHouseguestProfile(id);
+    await reload();
+  }
+
+  return (
+    <div className="mx-auto max-w-md px-4 py-6">
+      <div className="mb-4 flex items-center justify-between">
+        <button onClick={() => navigate('/')} className="min-h-11 text-sm text-white/60">
+          ← 返回
+        </button>
+        <h1 className="text-xl font-bold">房客库</h1>
+        <div className="w-10" />
+      </div>
+      <p className="mb-4 text-sm text-white/50">
+        房客库里的档案可以反复用于不同赛季（全明星赛季），每次加入赛季时会复制一份独立快照。
+      </p>
+
+      {profiles === null && <LoadingSkeleton lines={3} />}
+
+      {profiles !== null && profiles.length === 0 && (
+        <EmptyState
+          title="房客库是空的"
+          description="先创建几位房客档案，之后可以在任何赛季里直接选用"
+          action={{ label: '新建房客', onClick: openCreate }}
+        />
+      )}
+
+      {profiles !== null && profiles.length > 0 && (
+        <div className="flex flex-col gap-3">
+          {profiles.map((p) => (
+            <div key={p.id} className="flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3">
+              <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-white/10">
+                {p.avatarDataUrl && <img src={p.avatarDataUrl} alt={p.name} className="h-full w-full object-cover" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">
+                  {p.name} <span className="text-xs text-white/40">· {p.age} 岁</span>
+                </p>
+                <p className="truncate text-xs text-white/50">{p.occupation || '职业未填写'}</p>
+                <p className="text-xs text-white/40">
+                  智力{p.intelligence} 体力{p.physical} 社交{p.social} · 参赛 {p.seasonHistory.length} 季
+                </p>
+              </div>
+              <button onClick={() => openEdit(p)} className="min-h-11 shrink-0 px-2 text-sm text-brand-accent">
+                编辑
+              </button>
+              <button onClick={() => handleDelete(p.id)} className="min-h-11 shrink-0 px-2 text-sm text-red-400">
+                删除
+              </button>
+            </div>
+          ))}
+          <button
+            onClick={openCreate}
+            className="min-h-11 rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/60"
+          >
+            + 新建房客
+          </button>
+        </div>
+      )}
+
+      {editingId !== null && (
+        <div className="fixed inset-0 z-40 overflow-y-auto bg-black/90 px-4 py-6">
+          <div className="mx-auto max-w-md">
+            <h2 className="mb-4 text-lg font-bold">{editingId === 'new' ? '新建房客档案' : '编辑房客档案'}</h2>
+
+            <div className="mb-4">
+              <AvatarCropUpload
+                value={draft.avatarDataUrl}
+                onChange={(dataUrl) => setDraft((d) => ({ ...d, avatarDataUrl: dataUrl }))}
+              />
+            </div>
+
+            <label className="mb-1 block text-xs text-white/60">姓名</label>
+            <input
+              value={draft.name}
+              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              className="mb-3 w-full rounded-lg bg-white/10 px-3 py-2"
+              placeholder="房客姓名"
+            />
+
+            <label className="mb-1 block text-xs text-white/60">年龄</label>
+            <input
+              type="number"
+              value={draft.age}
+              onChange={(e) => setDraft((d) => ({ ...d, age: Number(e.target.value) }))}
+              className="mb-3 w-full rounded-lg bg-white/10 px-3 py-2"
+            />
+
+            <label className="mb-1 block text-xs text-white/60">职业</label>
+            <input
+              value={draft.occupation}
+              onChange={(e) => setDraft((d) => ({ ...d, occupation: e.target.value }))}
+              className="mb-3 w-full rounded-lg bg-white/10 px-3 py-2"
+              placeholder="例如：程序员、健身教练"
+            />
+
+            <label className="mb-1 block text-xs text-white/60">性格</label>
+            <input
+              value={draft.personality}
+              onChange={(e) => setDraft((d) => ({ ...d, personality: e.target.value }))}
+              className="mb-3 w-full rounded-lg bg-white/10 px-3 py-2"
+              placeholder="例如：好胜、敏感、重情义"
+            />
+
+            <label className="mb-1 block text-xs text-white/60">爱好</label>
+            <input
+              value={draft.hobbies}
+              onChange={(e) => setDraft((d) => ({ ...d, hobbies: e.target.value }))}
+              className="mb-4 w-full rounded-lg bg-white/10 px-3 py-2"
+              placeholder="例如：健身、下厨、八卦"
+            />
+
+            <StatSlider label="智力" value={draft.intelligence} onChange={(v) => setDraft((d) => ({ ...d, intelligence: v }))} />
+            <StatSlider label="体力" value={draft.physical} onChange={(v) => setDraft((d) => ({ ...d, physical: v }))} />
+            <StatSlider label="社交力" value={draft.social} onChange={(v) => setDraft((d) => ({ ...d, social: v }))} />
+
+            <div className="mt-4 flex gap-3">
+              <button
+                onClick={() => setEditingId(null)}
+                className="min-h-11 flex-1 rounded-xl bg-white/10 px-4 py-3 font-medium"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className="min-h-11 flex-1 rounded-xl bg-brand-accent px-4 py-3 font-medium disabled:opacity-50"
+              >
+                {saving ? '保存中…' : '保存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

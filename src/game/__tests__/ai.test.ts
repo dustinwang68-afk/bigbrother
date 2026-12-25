@@ -7,7 +7,22 @@ import { decideAllVotes, type BatchVoteContext } from '../ai/voting';
 import { tallyJuryVotes } from '../ai/jury';
 
 function hg(id: string, skill = 50): Houseguest {
-  return { id, name: id, archetype: 'generic', competitionSkill: skill, status: 'active', evictedWeek: null };
+  // physical/intelligence/social 都设为 skill，getCompetitionScore 结果恰好等于 skill
+  return {
+    id,
+    poolProfileId: null,
+    name: id,
+    age: 25,
+    occupation: '待业',
+    personality: '待定',
+    hobbies: '待定',
+    avatarDataUrl: null,
+    intelligence: skill,
+    physical: skill,
+    social: skill,
+    status: 'active',
+    evictedWeek: null,
+  };
 }
 
 function rel(guestA: string, guestB: string, trustScore: number, grudgeScore = 0): Relationship {
@@ -150,6 +165,7 @@ describe('jury: 惩罚"沾血记录"', () => {
       {
         week: 1,
         phase: 'week_complete',
+        currentDay: 7,
         hohId: bloodyFinalist.id,
         nominees: [juror.id, 'someoneElse'],
         vetoCompetitors: [],

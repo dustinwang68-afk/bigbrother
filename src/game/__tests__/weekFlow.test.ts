@@ -7,6 +7,7 @@ import {
   isFinalTwo,
   nominate,
   runFinalJuryVote,
+  runFreeroamDay,
   runHohCompetition,
   runVetoCompetition,
   runWeek,
@@ -17,11 +18,20 @@ import {
 } from '../weekFlow';
 
 function makeHouseguest(id: string, skill: number): Houseguest {
+  // getCompetitionScore = physical*0.5 + intelligence*0.3 + social*0.2；
+  // 三者都设为 skill 时，综合分恰好等于 skill，保持与旧版 competitionSkill 行为一致
   return {
     id,
+    poolProfileId: null,
     name: id,
-    archetype: 'generic',
-    competitionSkill: skill,
+    age: 25,
+    occupation: '待业',
+    personality: '待定',
+    hobbies: '待定',
+    avatarDataUrl: null,
+    intelligence: skill,
+    physical: skill,
+    social: skill,
     status: 'active',
     evictedWeek: null,
   };
@@ -93,6 +103,7 @@ describe('weekFlow: Veto 竞赛人数规则', () => {
     let next = startWeek(season);
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
+    next = runFreeroamDay(next, rng);
     next = runVetoCompetition(next, rng);
 
     const week = next.weeks[0];
@@ -108,6 +119,7 @@ describe('weekFlow: Veto 竞赛人数规则', () => {
     let next = startWeek(season);
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
+    next = runFreeroamDay(next, rng);
     next = runVetoCompetition(next, rng);
 
     const week = next.weeks[0];
@@ -129,8 +141,10 @@ describe('weekFlow: 平票由 HOH 决定', () => {
     let next = startWeek(season);
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
+    next = runFreeroamDay(next, rng);
     next = runVetoCompetition(next, rng);
     next = vetoDecision(next, rng);
+    next = runFreeroamDay(next, rng);
 
     const weekBeforeVote = next.weeks[0];
     const voters = next.houseguests.filter(
@@ -167,8 +181,10 @@ describe('weekFlow: 淘汰者进入 Jury', () => {
     let next = startWeek(season);
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
+    next = runFreeroamDay(next, rng);
     next = runVetoCompetition(next, rng);
     next = vetoDecision(next, rng);
+    next = runFreeroamDay(next, rng);
     next = vote(next, rng);
     next = evict(next);
     next = updateJury(next);
@@ -197,7 +213,7 @@ describe('weekFlow: 剩 2 人触发终局陪审团投票', () => {
       ],
       houseguests: [
         ...season.houseguests,
-        { id: 'hg_juror_placeholder', name: 'Juror', archetype: 'generic', competitionSkill: 50, status: 'jury', evictedWeek: 1 },
+        { ...makeHouseguest('hg_juror_placeholder', 50), status: 'jury' as const },
       ],
     };
     const rng = createSeededRng('final-seed');

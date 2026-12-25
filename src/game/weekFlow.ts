@@ -1,5 +1,5 @@
 import type { Houseguest, MemoryEventRecord, Season, Vote, WeekState } from './types';
-import { getActiveHouseguests, getCurrentWeekState } from './types';
+import { getActiveHouseguests, getCompetitionScore, getCurrentWeekState } from './types';
 import type { RNG } from './rng';
 import { trust, grudge, updateGrudge, updateTrust } from './relationships';
 import { pickNominees, scoreCandidateForNomination, type NominationContext } from './ai/nomination';
@@ -60,6 +60,7 @@ export function startWeek(season: Season): Season {
     const finalWeek: WeekState = {
       week: nextWeekNumber,
       phase: 'final_jury_vote',
+      currentDay: 1,
       hohId: null,
       nominees: [],
       vetoCompetitors: [],
@@ -81,6 +82,7 @@ export function startWeek(season: Season): Season {
   const newWeek: WeekState = {
     week: nextWeekNumber,
     phase: 'hoh_competition',
+    currentDay: 1,
     hohId: null,
     nominees: [],
     vetoCompetitors: [],
@@ -109,9 +111,9 @@ export function runHohCompetition(season: Season, rng: RNG): Season {
   assertPhase(week, 'hoh_competition');
 
   const active = getActiveHouseguests(season);
-  const hohId = weightedRandomPick(rng, active, (h) => h.competitionSkill);
+  const hohId = weightedRandomPick(rng, active, getCompetitionScore);
 
-  return replaceCurrentWeek(season, { ...week, hohId, phase: 'nomination' });
+  return replaceCurrentWeek(season, { ...week, hohId, phase: 'nomination', currentDay: 1 });
 }
 
 // ----------------------------------------------------------------------------
@@ -151,7 +153,47 @@ export function nominate(season: Season, rng: RNG): Season {
     };
   }
 
-  return replaceCurrentWeek(nextSeason, { ...week, nominees, phase: 'veto_competition' });
+  return replaceCurrentWeek(nextSeason, { ...week, nominees, phase: 'freeroam', currentDay: 3 });
+}
+
+// ----------------------------------------------------------------------------
+// 3.5 runFreeroamDay —— 第 3 / 6 天自由活动日：无赛制节点，房客闲逛产生的偶遇
+// 会真实影响好感度（社交力越高、偶遇时越容易升温；已有较深仇恨则可能进一步恶化）
+// ----------------------------------------------------------------------------
+export function runFreeroamDay(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'freeroam');
+  if (week.currentDay !== 3 && week.currentDay !== 6) {
+    throw new Error('weekFlow: 自由活动日只能在第 3 或第 6 天触发');
+  }
+
+  const active = getActiveHouseguests(season);
+  let nextRelationships = season.relationships;
+
+  if (active.length >= 2) {
+    const encounterPairCount = Math.max(1, Math.floor(active.length / 2));
+    const participantCount = Math.min(active.length - (active.length % 2), encounterPairCount * 2);
+    const shuffled = rng.pickMany(active, participantCount);
+    for (let i = 0; i + 1 < shuffled.length; i += 2) {
+      const a = shuffled[i];
+      const b = shuffled[i + 1];
+      const socialBias = (a.social + b.social) / 200; // 0~1，社交力越高越容易升温
+      const existingGrudge = grudge(nextRelationships, a.id, b.id);
+      const trustDelta = Math.round(2 + socialBias * 6 - existingGrudge / 25);
+      nextRelationships = updateTrust(nextRelationships, a.id, b.id, trustDelta);
+      if (existingGrudge > 30 && rng.next() < 0.3) {
+        nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 50));
+      }
+    }
+  }
+
+  const nextDay = week.currentDay === 3 ? 4 : 7;
+  const nextPhase: WeekState['phase'] = week.currentDay === 3 ? 'veto_competition' : 'voting';
+
+  return replaceCurrentWeek(
+    { ...season, relationships: nextRelationships },
+    { ...week, currentDay: nextDay, phase: nextPhase }
+  );
 }
 
 // ----------------------------------------------------------------------------
@@ -172,13 +214,14 @@ export function runVetoCompetition(season: Season, rng: RNG): Season {
 
   const vetoCompetitors = [...fixedCompetitors, ...extra.map((h) => h.id)];
   const competitorHouseguests = vetoCompetitors.map((id) => getHouseguest(season, id));
-  const vetoHolder = weightedRandomPick(rng, competitorHouseguests, (h) => h.competitionSkill);
+  const vetoHolder = weightedRandomPick(rng, competitorHouseguests, getCompetitionScore);
 
   return replaceCurrentWeek(season, {
     ...week,
     vetoCompetitors,
     vetoHolder,
     phase: 'veto_decision',
+    currentDay: 5,
   });
 }
 
@@ -214,7 +257,7 @@ export function vetoDecision(season: Season, rng: RNG): Season {
   const decision = decideVetoUsage(context, rng);
 
   if (!decision.useVeto) {
-    return replaceCurrentWeek(season, { ...week, vetoUsed: false, phase: 'voting' });
+    return replaceCurrentWeek(season, { ...week, vetoUsed: false, phase: 'freeroam', currentDay: 6 });
   }
 
   const savedId = decision.saveId!;
@@ -265,7 +308,8 @@ export function vetoDecision(season: Season, rng: RNG): Season {
     vetoUsed: true,
     replacementNominee: replacementId,
     nominees: [remainingNomineeId, replacementId],
-    phase: 'voting',
+    phase: 'freeroam',
+    currentDay: 6,
   });
 }
 
@@ -428,8 +472,10 @@ export function runWeek(season: Season, rng: RNG): Season {
 
   next = runHohCompetition(next, rng);
   next = nominate(next, rng);
+  next = runFreeroamDay(next, rng); // 第 3 天
   next = runVetoCompetition(next, rng);
   next = vetoDecision(next, rng);
+  next = runFreeroamDay(next, rng); // 第 6 天
   next = vote(next, rng);
   next = evict(next);
   next = updateJury(next);

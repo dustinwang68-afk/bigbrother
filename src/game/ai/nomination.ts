@@ -1,5 +1,6 @@
 import type { Alliance, Houseguest, MemoryEventRecord, WeekState } from '../types';
 import type { Relationship } from '../types';
+import { getCompetitionScore } from '../types';
 import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { computeBloodOnHandsBreakdown, getBetrayalCount } from './memory';
@@ -39,7 +40,7 @@ export interface NominationContext {
 export function scoreCandidateForNomination(context: NominationContext, candidate: Houseguest): number {
   const w = { ...DEFAULT_NOMINATION_WEIGHTS, ...context.weights };
 
-  const threatFactor = candidate.competitionSkill / 100;
+  const threatFactor = getCompetitionScore(candidate) / 100;
   const allianceOppositionFactor = shareAlliance(context.hoh.id, candidate.id, context.alliances) ? 0 : 1;
   const distrustFactor = (100 - trust(context.relationships, context.hoh.id, candidate.id)) / 100;
   const grudgeFactor = grudge(context.relationships, context.hoh.id, candidate.id) / 100;

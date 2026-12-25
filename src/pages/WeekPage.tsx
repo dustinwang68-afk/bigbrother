@@ -1,13 +1,69 @@
 import { useMemo, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
-import { createSeededRng } from '../game/rng';
-import { getActiveHouseguests, type WeekState } from '../game/types';
-import { isFinalTwo, runWeek } from '../game/weekFlow';
+import { createSeededRng, type RNG } from '../game/rng';
+import { getActiveHouseguests, type Season, type WeekState } from '../game/types';
+import {
+  evict,
+  isFinalTwo,
+  nominate,
+  runFinalJuryVote,
+  runFreeroamDay,
+  runHohCompetition,
+  runVetoCompetition,
+  startWeek,
+  updateJury,
+  vetoDecision,
+  vote,
+} from '../game/weekFlow';
 
 function nameOf(houseguests: { id: string; name: string }[], id: string | null) {
   if (!id) return '未知';
   return houseguests.find((h) => h.id === id)?.name ?? id;
+}
+
+interface NextAction {
+  label: string;
+  run: (season: Season, rng: RNG) => Season;
+}
+
+function getNextAction(season: Season): NextAction | null {
+  if (season.status === 'completed') return null;
+
+  const lastWeek: WeekState | undefined = season.weeks[season.weeks.length - 1];
+
+  if (!lastWeek || lastWeek.phase === 'week_complete') {
+    return { label: '开始新的一周', run: (s) => startWeek(s) };
+  }
+
+  switch (lastWeek.phase) {
+    case 'hoh_competition':
+      return { label: '第 1 天 · 进行 HOH 竞赛', run: runHohCompetition };
+    case 'nomination':
+      return { label: '第 2 天 · 进行提名仪式', run: nominate };
+    case 'freeroam':
+      return lastWeek.currentDay === 3
+        ? { label: '第 3 天 · 自由活动日（推进到第 4 天）', run: runFreeroamDay }
+        : { label: '第 6 天 · 自由活动日（推进到第 7 天）', run: runFreeroamDay };
+    case 'veto_competition':
+      return { label: '第 4 天 · 进行 Veto 竞赛', run: runVetoCompetition };
+    case 'veto_decision':
+      return { label: '第 5 天 · 进行 Veto 仪式', run: vetoDecision };
+    case 'voting':
+      return {
+        label: '第 7 天 · 淘汰会议',
+        run: (s, rng) => {
+          let next = vote(s, rng);
+          next = evict(next);
+          next = updateJury(next);
+          return next;
+        },
+      };
+    case 'final_jury_vote':
+      return { label: '进行终局陪审团投票', run: runFinalJuryVote };
+    default:
+      return null;
+  }
 }
 
 export function WeekPage() {
@@ -17,6 +73,7 @@ export function WeekPage() {
 
   const lastWeek: WeekState | undefined = season.weeks[season.weeks.length - 1];
   const nameOfFn = (id: string | null) => nameOf(season.houseguests, id);
+  const nextAction = getNextAction(season);
 
   const log = useMemo(() => {
     if (!lastWeek) return [];
@@ -38,7 +95,7 @@ export function WeekPage() {
     if (lastWeek.vetoHolder) lines.push(`${nameOfFn(lastWeek.vetoHolder)} 赢得 Veto`);
     if (lastWeek.vetoUsed) {
       lines.push(`Veto 被使用，替补提名人是 ${nameOfFn(lastWeek.replacementNominee)}`);
-    } else if (lastWeek.phase !== 'hoh_competition' && lastWeek.phase !== 'nomination' && lastWeek.phase !== 'veto_competition') {
+    } else if (lastWeek.currentDay >= 5) {
       lines.push('Veto 未被使用');
     }
     for (const v of lastWeek.votes) {
@@ -51,14 +108,15 @@ export function WeekPage() {
   }, [lastWeek, season.winnerId, season.runnerUpId, season.juryVotes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeCount = getActiveHouseguests(season).length;
-  const canAdvance = season.status !== 'completed' && activeCount >= 2 && season.houseguests.length >= 3;
+  const canAdvance = season.status !== 'completed' && activeCount >= 2 && season.houseguests.length >= 3 && !!nextAction;
 
   async function handleAdvance() {
+    if (!nextAction) return;
     setError(null);
     setAdvancing(true);
     try {
-      const rng = createSeededRng(`${season.id}-${season.currentWeek + 1}-${Date.now()}`);
-      const next = runWeek(season, rng);
+      const rng = createSeededRng(`${season.id}-${season.currentWeek}-${lastWeek?.currentDay ?? 0}-${Date.now()}`);
+      const next = nextAction.run(season, rng);
       await saveSeason(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -78,7 +136,9 @@ export function WeekPage() {
   return (
     <div className="px-4 py-6">
       <h1 className="mb-1 text-xl font-bold">本周流程</h1>
-      <p className="mb-4 text-sm text-white/50">在住 {activeCount} 人</p>
+      <p className="mb-4 text-sm text-white/50">
+        在住 {activeCount} 人{lastWeek && lastWeek.phase !== 'week_complete' ? ` · 第 ${lastWeek.week} 周 · 第 ${lastWeek.currentDay} 天` : ''}
+      </p>
 
       {season.status === 'completed' ? (
         <div className="mb-4 rounded-xl bg-brand-accent/20 px-4 py-3 text-center text-sm">
@@ -90,15 +150,19 @@ export function WeekPage() {
           disabled={advancing || !canAdvance}
           className="mb-4 min-h-11 w-full rounded-xl bg-brand-accent px-4 py-3 font-medium disabled:opacity-50"
         >
-          {advancing ? '推进中…' : isFinalTwo(season) ? '进行终局陪审团投票' : '推进一周'}
+          {advancing ? '推进中…' : isFinalTwo(season) && lastWeek?.phase !== 'final_jury_vote' ? '开始终局陪审团投票' : nextAction?.label ?? '—'}
         </button>
       )}
+
+      <p className="mb-4 text-xs text-white/40">
+        每周节点：第1天 HOH竞赛 → 第2天 提名仪式 → 第3天 自由活动 → 第4天 Veto竞赛 → 第5天 Veto仪式 → 第6天 自由活动 → 第7天 淘汰会议，逐个手动推进。
+      </p>
 
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
 
       <h2 className="mb-2 text-sm font-semibold text-white/70">事件日志</h2>
       {log.length === 0 ? (
-        <EmptyState title="本周尚未开始" description="点击上方按钮推进第一周" />
+        <EmptyState title="本周尚未开始" description="点击上方按钮推进第一天" />
       ) : (
         <ul className="flex flex-col gap-2">
           {log.map((line, i) => (

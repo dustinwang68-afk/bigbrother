@@ -101,7 +101,12 @@ export function SeasonsPage() {
     <div className="mx-auto max-w-md px-4 py-6">
       <div className="mb-4 flex items-center justify-between">
         <h1 className="text-xl font-bold">我的赛季</h1>
-        {authStatus === 'authenticated' && <SyncStatusBadge />}
+        <div className="flex items-center gap-3">
+          <button onClick={() => navigate('/houseguest-pool')} className="min-h-11 text-sm text-brand-accent">
+            房客库
+          </button>
+          {authStatus === 'authenticated' && <SyncStatusBadge />}
+        </div>
       </div>
 
       {authStatus === 'unauthenticated' && (

@@ -7,6 +7,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SeasonLayout } from './pages/SeasonLayout';
 import { SeasonPage } from './pages/SeasonPage';
 import { HouseguestsPage } from './pages/HouseguestsPage';
+import { HouseguestPoolPage } from './pages/HouseguestPoolPage';
 import { WeekPage } from './pages/WeekPage';
 import { JuryPage } from './pages/JuryPage';
 
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/" element={<SeasonsPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/houseguest-pool" element={<HouseguestPoolPage />} />
         <Route path="/seasons/:seasonId" element={<SeasonLayout />}>
           <Route index element={<SeasonPage />} />
           <Route path="houseguests" element={<HouseguestsPage />} />

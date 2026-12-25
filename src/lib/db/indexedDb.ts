@@ -1,5 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Season } from '../../game/types';
+import type { HouseguestProfile, Season } from '../../game/types';
 
 export interface OutboxEntry {
   id: string; // outbox 自身主键（本地专用，不同步）
@@ -27,10 +27,15 @@ interface BBSimDB extends DBSchema {
     value: OutboxEntry;
     indexes: { 'by-status': string; 'by-created': string };
   };
+  houseguest_pool: {
+    key: string;
+    value: HouseguestProfile;
+    indexes: { 'by-updatedAt': string };
+  };
 }
 
 const DB_NAME = 'big-brother-sim';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise: Promise<IDBPDatabase<BBSimDB>> | null = null;
 
@@ -49,6 +54,10 @@ export function getDb(): Promise<IDBPDatabase<BBSimDB>> {
           const store = db.createObjectStore('outbox', { keyPath: 'id' });
           store.createIndex('by-status', 'status');
           store.createIndex('by-created', 'created_at');
+        }
+        if (!db.objectStoreNames.contains('houseguest_pool')) {
+          const store = db.createObjectStore('houseguest_pool', { keyPath: 'id' });
+          store.createIndex('by-updatedAt', 'updatedAt');
         }
       },
     });
@@ -129,6 +138,30 @@ export async function removeOutboxEntry(id: string): Promise<void> {
 export async function countOutbox(): Promise<{ pending: number; failed: number }> {
   const [pending, failed] = await Promise.all([listPendingOutbox(), listFailedOutbox()]);
   return { pending: pending.length, failed: failed.length };
+}
+
+// ---------------------------------------------------------------------------
+// houseguest_pool（房客库：跨赛季持久保存的房客档案，纯本地，不走云同步）
+// ---------------------------------------------------------------------------
+export async function listHouseguestProfiles(): Promise<HouseguestProfile[]> {
+  const db = await getDb();
+  const all = await db.getAll('houseguest_pool');
+  return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+export async function getHouseguestProfile(id: string): Promise<HouseguestProfile | undefined> {
+  const db = await getDb();
+  return db.get('houseguest_pool', id);
+}
+
+export async function putHouseguestProfile(profile: HouseguestProfile): Promise<void> {
+  const db = await getDb();
+  await db.put('houseguest_pool', profile);
+}
+
+export async function deleteHouseguestProfile(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('houseguest_pool', id);
 }
 
 /** 本地写入 + outbox 入队，合并在一个 IndexedDB 事务里，保证两者要么都成功要么都不发生。 */

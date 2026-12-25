@@ -1,4 +1,5 @@
 import type { Houseguest, Relationship, WeekState } from '../types';
+import { getCompetitionScore } from '../types';
 import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { computeBloodOnHandsBreakdown, didTargetDirectly } from './memory';
@@ -31,7 +32,7 @@ export function scoreFinalistForJuror(
   const bloodBreakdown = computeBloodOnHandsBreakdown(weeks, finalist.id);
   const targetedThisJuror = didTargetDirectly(weeks, finalist.id, juror.id);
   const bloodFactor = Math.min(1, bloodBreakdown.weightedScore / 5) * (targetedThisJuror ? 1.5 : 1.0);
-  const respectFactor = finalist.competitionSkill / 100;
+  const respectFactor = getCompetitionScore(finalist) / 100;
 
   return (
     w.trustWeight * trustFactor -
