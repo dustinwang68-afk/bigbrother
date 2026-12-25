@@ -1,0 +1,437 @@
+import type { Houseguest, MemoryEventRecord, Season, Vote, WeekState } from './types';
+import { getActiveHouseguests, getCurrentWeekState } from './types';
+import type { RNG } from './rng';
+import { trust, grudge, updateGrudge, updateTrust } from './relationships';
+import { pickNominees, scoreCandidateForNomination, type NominationContext } from './ai/nomination';
+import { decideVetoUsage, type VetoContext } from './ai/veto';
+import { decideAllVotes, applyMemoryUpdates, tallyVotes, type BatchVoteContext } from './ai/voting';
+import { tallyJuryVotes } from './ai/jury';
+import { recordEvent } from './ai/memory';
+
+function assertPhase(week: WeekState, expected: WeekState['phase']) {
+  if (week.phase !== expected) {
+    throw new Error(`weekFlow: 期望阶段 "${expected}"，但当前阶段是 "${week.phase}"`);
+  }
+}
+
+function replaceCurrentWeek(season: Season, nextWeek: WeekState): Season {
+  return {
+    ...season,
+    weeks: season.weeks.map((w) => (w.week === nextWeek.week ? nextWeek : w)),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function requireCurrentWeek(season: Season): WeekState {
+  const week = getCurrentWeekState(season);
+  if (!week) throw new Error('weekFlow: 当前没有进行中的周，请先调用 startWeek');
+  return week;
+}
+
+function weightedRandomPick(rng: RNG, candidates: Houseguest[], weightOf: (h: Houseguest) => number): string {
+  const weights = candidates.map((c) => Math.max(0.01, weightOf(c)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let threshold = rng.next() * total;
+  for (let i = 0; i < candidates.length; i++) {
+    threshold -= weights[i];
+    if (threshold <= 0) return candidates[i].id;
+  }
+  return candidates[candidates.length - 1].id;
+}
+
+function getHouseguest(season: Season, id: string): Houseguest {
+  const h = season.houseguests.find((hg) => hg.id === id);
+  if (!h) throw new Error(`weekFlow: 找不到选手 ${id}`);
+  return h;
+}
+
+function getMemory(season: Season, houseguestId: string): MemoryEventRecord[] {
+  return season.memories[houseguestId] ?? [];
+}
+
+// ----------------------------------------------------------------------------
+// 1. startWeek
+// ----------------------------------------------------------------------------
+export function startWeek(season: Season): Season {
+  const active = getActiveHouseguests(season);
+  const nextWeekNumber = season.currentWeek + 1;
+
+  if (active.length <= 2) {
+    const finalWeek: WeekState = {
+      week: nextWeekNumber,
+      phase: 'final_jury_vote',
+      hohId: null,
+      nominees: [],
+      vetoCompetitors: [],
+      vetoHolder: null,
+      vetoUsed: false,
+      replacementNominee: null,
+      votes: [],
+      evictedId: null,
+      isDoubleEviction: false,
+    };
+    return {
+      ...season,
+      currentWeek: nextWeekNumber,
+      weeks: [...season.weeks, finalWeek],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  const newWeek: WeekState = {
+    week: nextWeekNumber,
+    phase: 'hoh_competition',
+    hohId: null,
+    nominees: [],
+    vetoCompetitors: [],
+    vetoHolder: null,
+    vetoUsed: false,
+    replacementNominee: null,
+    votes: [],
+    evictedId: null,
+    isDoubleEviction: false,
+  };
+
+  return {
+    ...season,
+    currentWeek: nextWeekNumber,
+    status: 'in_progress',
+    weeks: [...season.weeks, newWeek],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// ----------------------------------------------------------------------------
+// 2. runHohCompetition —— 占位竞赛策略：按 competitionSkill 加权随机
+// ----------------------------------------------------------------------------
+export function runHohCompetition(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'hoh_competition');
+
+  const active = getActiveHouseguests(season);
+  const hohId = weightedRandomPick(rng, active, (h) => h.competitionSkill);
+
+  return replaceCurrentWeek(season, { ...week, hohId, phase: 'nomination' });
+}
+
+// ----------------------------------------------------------------------------
+// 3. nominate —— AI 提名决策
+// ----------------------------------------------------------------------------
+export function nominate(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'nomination');
+  if (!week.hohId) throw new Error('weekFlow: 缺少 hohId');
+
+  const hoh = getHouseguest(season, week.hohId);
+  const candidates = getActiveHouseguests(season).filter((h) => h.id !== hoh.id);
+
+  const context: NominationContext = {
+    hoh,
+    candidates,
+    relationships: season.relationships,
+    alliances: season.alliances,
+    hohMemory: getMemory(season, hoh.id),
+    weeks: season.weeks,
+  };
+
+  const nominees = pickNominees(context, rng);
+
+  let nextSeason = season;
+  for (const nomineeId of nominees) {
+    nextSeason = {
+      ...nextSeason,
+      memories: {
+        ...nextSeason.memories,
+        [nomineeId]: recordEvent(getMemory(nextSeason, nomineeId), {
+          week: week.week,
+          type: 'nominated_by',
+          actorId: hoh.id,
+        }),
+      },
+    };
+  }
+
+  return replaceCurrentWeek(nextSeason, { ...week, nominees, phase: 'veto_competition' });
+}
+
+// ----------------------------------------------------------------------------
+// 4. runVetoCompetition —— HOH + 2 提名人 + 最多 3 名随机其他选手，共 6 人（不足则缩减）
+// ----------------------------------------------------------------------------
+export function runVetoCompetition(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'veto_competition');
+  if (!week.hohId || week.nominees.length !== 2) {
+    throw new Error('weekFlow: 缺少 hohId 或提名人不足 2 位');
+  }
+
+  const active = getActiveHouseguests(season);
+  const fixedCompetitors = [week.hohId, ...week.nominees];
+  const others = active.filter((h) => !fixedCompetitors.includes(h.id));
+  const extraSlots = Math.max(0, Math.min(3, 6 - fixedCompetitors.length, others.length));
+  const extra = rng.pickMany(others, extraSlots);
+
+  const vetoCompetitors = [...fixedCompetitors, ...extra.map((h) => h.id)];
+  const competitorHouseguests = vetoCompetitors.map((id) => getHouseguest(season, id));
+  const vetoHolder = weightedRandomPick(rng, competitorHouseguests, (h) => h.competitionSkill);
+
+  return replaceCurrentWeek(season, {
+    ...week,
+    vetoCompetitors,
+    vetoHolder,
+    phase: 'veto_decision',
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 5. vetoDecision —— AI 否决决策 + 自动选替补提名人
+// ----------------------------------------------------------------------------
+export function vetoDecision(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'veto_decision');
+  if (!week.hohId || !week.vetoHolder || week.nominees.length !== 2) {
+    throw new Error('weekFlow: 缺少 hohId / vetoHolder / 提名人');
+  }
+
+  const hoh = getHouseguest(season, week.hohId);
+  const vetoHolder = getHouseguest(season, week.vetoHolder);
+  const nomineesHg: [Houseguest, Houseguest] = [
+    getHouseguest(season, week.nominees[0]),
+    getHouseguest(season, week.nominees[1]),
+  ];
+  const active = getActiveHouseguests(season);
+
+  const context: VetoContext = {
+    vetoHolder,
+    nominees: nomineesHg,
+    hoh,
+    relationships: season.relationships,
+    alliances: season.alliances,
+    activeHouseguests: active,
+    weeks: season.weeks,
+    hohMemory: getMemory(season, hoh.id),
+  };
+
+  const decision = decideVetoUsage(context, rng);
+
+  if (!decision.useVeto) {
+    return replaceCurrentWeek(season, { ...week, vetoUsed: false, phase: 'voting' });
+  }
+
+  const savedId = decision.saveId!;
+  const remainingNomineeId = week.nominees.find((id) => id !== savedId)!;
+  const pool = active.filter((h) => h.id !== hoh.id && h.id !== savedId && h.id !== remainingNomineeId);
+
+  if (pool.length === 0) {
+    throw new Error('weekFlow: 没有可用的替补提名人选');
+  }
+
+  const nominationContext: NominationContext = {
+    hoh,
+    candidates: pool,
+    relationships: season.relationships,
+    alliances: season.alliances,
+    hohMemory: getMemory(season, hoh.id),
+    weeks: season.weeks,
+  };
+  let replacementId = pool[0].id;
+  let bestScore = -Infinity;
+  for (const candidate of pool) {
+    const score = scoreCandidateForNomination(nominationContext, candidate);
+    if (score > bestScore) {
+      bestScore = score;
+      replacementId = candidate.id;
+    }
+  }
+
+  let nextSeason: Season = {
+    ...season,
+    memories: {
+      ...season.memories,
+      [savedId]: recordEvent(getMemory(season, savedId), {
+        week: week.week,
+        type: 'saved_by',
+        actorId: vetoHolder.id,
+      }),
+      [replacementId]: recordEvent(getMemory(season, replacementId), {
+        week: week.week,
+        type: 'nominated_by',
+        actorId: hoh.id,
+      }),
+    },
+  };
+
+  return replaceCurrentWeek(nextSeason, {
+    ...week,
+    vetoUsed: true,
+    replacementNominee: replacementId,
+    nominees: [remainingNomineeId, replacementId],
+    phase: 'voting',
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 6. vote —— AI 投票决策（联盟协商 + 个体背叛）+ 平票由 HOH 决定
+// ----------------------------------------------------------------------------
+export function vote(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'voting');
+  if (!week.hohId || week.nominees.length !== 2) {
+    throw new Error('weekFlow: 缺少 hohId 或提名人不足 2 位');
+  }
+
+  const hoh = getHouseguest(season, week.hohId);
+  const nomineesHg: [Houseguest, Houseguest] = [
+    getHouseguest(season, week.nominees[0]),
+    getHouseguest(season, week.nominees[1]),
+  ];
+  const voters = getActiveHouseguests(season).filter(
+    (h) => h.id !== hoh.id && !week.nominees.includes(h.id)
+  );
+
+  const batchContext: BatchVoteContext = {
+    voters,
+    nominees: nomineesHg,
+    relationships: season.relationships,
+    alliances: season.alliances,
+    week: week.week,
+  };
+
+  const result = decideAllVotes(batchContext, rng);
+  let votes: Vote[] = result.votes;
+  let nextMemories = applyMemoryUpdates(season.memories, result.memoryUpdates);
+
+  const tally = tallyVotes(votes);
+  const countA = tally[nomineesHg[0].id] ?? 0;
+  const countB = tally[nomineesHg[1].id] ?? 0;
+
+  let evictedId: string;
+  if (voters.length === 0 || countA === countB) {
+    // 平票（或没有其他人投票，仅剩 HOH 决定）：HOH 投决胜票，
+    // 倾向投给自己更不信任/更有怨恨的那位，分数相同则用 rng 兜底
+    const scoreA = (100 - trust(season.relationships, hoh.id, nomineesHg[0].id)) + grudge(season.relationships, hoh.id, nomineesHg[0].id);
+    const scoreB = (100 - trust(season.relationships, hoh.id, nomineesHg[1].id)) + grudge(season.relationships, hoh.id, nomineesHg[1].id);
+    if (scoreA === scoreB) {
+      evictedId = rng.pick([nomineesHg[0].id, nomineesHg[1].id]);
+    } else {
+      evictedId = scoreA > scoreB ? nomineesHg[0].id : nomineesHg[1].id;
+    }
+    votes = [...votes, { week: week.week, voterId: hoh.id, targetId: evictedId }];
+  } else {
+    evictedId = countA > countB ? nomineesHg[0].id : nomineesHg[1].id;
+  }
+
+  // 给被淘汰者记一笔"谁投了我"的记忆（供未来陪审团/剧情使用）
+  for (const v of votes) {
+    nextMemories = {
+      ...nextMemories,
+      [v.targetId]: recordEvent(nextMemories[v.targetId] ?? [], {
+        week: week.week,
+        type: 'voted_against_by',
+        actorId: v.voterId,
+      }),
+    };
+  }
+
+  return replaceCurrentWeek(
+    { ...season, memories: nextMemories },
+    { ...week, votes, evictedId, phase: 'eviction' }
+  );
+}
+
+// ----------------------------------------------------------------------------
+// 7. evict
+// ----------------------------------------------------------------------------
+export function evict(season: Season): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'eviction');
+  if (!week.evictedId) throw new Error('weekFlow: 缺少 evictedId');
+
+  const nextHouseguests = season.houseguests.map((h) =>
+    h.id === week.evictedId ? { ...h, status: 'evicted' as const, evictedWeek: week.week } : h
+  );
+
+  return replaceCurrentWeek({ ...season, houseguests: nextHouseguests }, { ...week, phase: 'jury_update' });
+}
+
+// ----------------------------------------------------------------------------
+// 8. updateJury
+// ----------------------------------------------------------------------------
+export function updateJury(season: Season): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'jury_update');
+  if (!week.evictedId) throw new Error('weekFlow: 缺少 evictedId');
+
+  let nextJury = season.jury;
+  if (week.week >= season.juryStartWeek) {
+    nextJury = [...season.jury, { houseguestId: week.evictedId, evictedWeek: week.week }];
+    const nextHouseguests = season.houseguests.map((h) =>
+      h.id === week.evictedId ? { ...h, status: 'jury' as const } : h
+    );
+    return replaceCurrentWeek(
+      { ...season, jury: nextJury, houseguests: nextHouseguests },
+      { ...week, phase: 'week_complete' }
+    );
+  }
+
+  return replaceCurrentWeek({ ...season, jury: nextJury }, { ...week, phase: 'week_complete' });
+}
+
+// ----------------------------------------------------------------------------
+// 终局：剩 2 人时的陪审团投票
+// ----------------------------------------------------------------------------
+export function isFinalTwo(season: Season): boolean {
+  return getActiveHouseguests(season).length === 2;
+}
+
+export function runFinalJuryVote(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'final_jury_vote');
+
+  const finalistsHg = getActiveHouseguests(season);
+  if (finalistsHg.length !== 2) {
+    throw new Error('weekFlow: 终局投票需要恰好 2 位在住选手');
+  }
+  const finalists: [Houseguest, Houseguest] = [finalistsHg[0], finalistsHg[1]];
+  const jurors = season.jury.map((j) => getHouseguest(season, j.houseguestId));
+
+  const result = tallyJuryVotes(jurors, finalists, season.relationships, season.weeks, rng);
+
+  const nextHouseguests = season.houseguests.map((h) => {
+    if (h.id === result.winnerId) return { ...h, status: 'winner' as const };
+    if (h.id === result.runnerUpId) return { ...h, status: 'runner_up' as const };
+    return h;
+  });
+
+  return replaceCurrentWeek(
+    {
+      ...season,
+      status: 'completed',
+      houseguests: nextHouseguests,
+      juryVotes: result.juryVotes,
+      winnerId: result.winnerId,
+      runnerUpId: result.runnerUpId,
+    },
+    { ...week }
+  );
+}
+
+// ----------------------------------------------------------------------------
+// runWeek —— 一次性跑完整周（供测试 / UI 的"推进一周"快捷入口使用）
+// ----------------------------------------------------------------------------
+export function runWeek(season: Season, rng: RNG): Season {
+  let next = startWeek(season);
+  const week = requireCurrentWeek(next);
+
+  if (week.phase === 'final_jury_vote') {
+    return runFinalJuryVote(next, rng);
+  }
+
+  next = runHohCompetition(next, rng);
+  next = nominate(next, rng);
+  next = runVetoCompetition(next, rng);
+  next = vetoDecision(next, rng);
+  next = vote(next, rng);
+  next = evict(next);
+  next = updateJury(next);
+  return next;
+}

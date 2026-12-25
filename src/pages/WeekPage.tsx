@@ -1,0 +1,113 @@
+import { useMemo, useState } from 'react';
+import { useSeasonContext } from './SeasonLayout';
+import { EmptyState } from '../components/EmptyState';
+import { createSeededRng } from '../game/rng';
+import { getActiveHouseguests, type WeekState } from '../game/types';
+import { isFinalTwo, runWeek } from '../game/weekFlow';
+
+function nameOf(houseguests: { id: string; name: string }[], id: string | null) {
+  if (!id) return '未知';
+  return houseguests.find((h) => h.id === id)?.name ?? id;
+}
+
+export function WeekPage() {
+  const { season, saveSeason } = useSeasonContext();
+  const [advancing, setAdvancing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const lastWeek: WeekState | undefined = season.weeks[season.weeks.length - 1];
+  const nameOfFn = (id: string | null) => nameOf(season.houseguests, id);
+
+  const log = useMemo(() => {
+    if (!lastWeek) return [];
+    const lines: string[] = [`第 ${lastWeek.week} 周开始`];
+    if (lastWeek.phase === 'final_jury_vote') {
+      lines.push('只剩最后 2 人，进入陪审团终局投票');
+      if (season.winnerId) {
+        lines.push(`陪审团投票结果：冠军是 ${nameOfFn(season.winnerId)}，亚军是 ${nameOfFn(season.runnerUpId)}`);
+        for (const v of season.juryVotes) {
+          lines.push(`陪审员 ${nameOfFn(v.jurorId)} 投给了 ${nameOfFn(v.votedForId)}`);
+        }
+      }
+      return lines;
+    }
+    if (lastWeek.hohId) lines.push(`${nameOfFn(lastWeek.hohId)} 当选本周 HOH`);
+    if (lastWeek.nominees.length > 0) {
+      lines.push(`提名席：${lastWeek.nominees.map(nameOfFn).join(' 和 ')}`);
+    }
+    if (lastWeek.vetoHolder) lines.push(`${nameOfFn(lastWeek.vetoHolder)} 赢得 Veto`);
+    if (lastWeek.vetoUsed) {
+      lines.push(`Veto 被使用，替补提名人是 ${nameOfFn(lastWeek.replacementNominee)}`);
+    } else if (lastWeek.phase !== 'hoh_competition' && lastWeek.phase !== 'nomination' && lastWeek.phase !== 'veto_competition') {
+      lines.push('Veto 未被使用');
+    }
+    for (const v of lastWeek.votes) {
+      lines.push(`${nameOfFn(v.voterId)} 投票驱逐 ${nameOfFn(v.targetId)}`);
+    }
+    if (lastWeek.evictedId) {
+      lines.push(`${nameOfFn(lastWeek.evictedId)} 本周被驱逐`);
+    }
+    return lines;
+  }, [lastWeek, season.winnerId, season.runnerUpId, season.juryVotes]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeCount = getActiveHouseguests(season).length;
+  const canAdvance = season.status !== 'completed' && activeCount >= 2 && season.houseguests.length >= 3;
+
+  async function handleAdvance() {
+    setError(null);
+    setAdvancing(true);
+    try {
+      const rng = createSeededRng(`${season.id}-${season.currentWeek + 1}-${Date.now()}`);
+      const next = runWeek(season, rng);
+      await saveSeason(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAdvancing(false);
+    }
+  }
+
+  if (season.houseguests.length < 3) {
+    return (
+      <div className="px-4 py-6">
+        <EmptyState title="房客人数不足" description="请先在“总览”页添加至少 3 位房客" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-4 py-6">
+      <h1 className="mb-1 text-xl font-bold">本周流程</h1>
+      <p className="mb-4 text-sm text-white/50">在住 {activeCount} 人</p>
+
+      {season.status === 'completed' ? (
+        <div className="mb-4 rounded-xl bg-brand-accent/20 px-4 py-3 text-center text-sm">
+          赛季已结束，冠军是 {nameOfFn(season.winnerId)}
+        </div>
+      ) : (
+        <button
+          onClick={handleAdvance}
+          disabled={advancing || !canAdvance}
+          className="mb-4 min-h-11 w-full rounded-xl bg-brand-accent px-4 py-3 font-medium disabled:opacity-50"
+        >
+          {advancing ? '推进中…' : isFinalTwo(season) ? '进行终局陪审团投票' : '推进一周'}
+        </button>
+      )}
+
+      {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
+
+      <h2 className="mb-2 text-sm font-semibold text-white/70">事件日志</h2>
+      {log.length === 0 ? (
+        <EmptyState title="本周尚未开始" description="点击上方按钮推进第一周" />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {log.map((line, i) => (
+            <li key={i} className="rounded-lg bg-white/5 px-3 py-2 text-sm">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
