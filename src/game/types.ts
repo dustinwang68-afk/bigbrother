@@ -2,6 +2,8 @@
 // 领域模型类型定义（纯类型，无逻辑）
 // ============================================================================
 
+import { competitionScoreTraitBonus } from './traits';
+
 export type HouseguestStatus = 'active' | 'evicted' | 'jury' | 'winner' | 'runner_up';
 
 /**
@@ -15,8 +17,10 @@ export interface HouseguestProfile {
   name: string;
   age: number;
   occupation: string; // 职业
-  personality: string; // 性格（自由文本，如"好胜、敏感、重情义"）
-  hobbies: string; // 爱好（自由文本）
+  personality: string; // 性格描述（自由文本，仅展示用，如"好胜、敏感、重情义"）
+  /** 结构化性格标签（见 traits.ts），真正参与游戏内决策计算 */
+  personalityTags: string[];
+  hobbies: string; // 爱好（自由文本，关键词匹配会影响自由活动日好感度与心情，见 traits.ts）
   avatarDataUrl: string | null; // 圆形裁剪后的头像，base64 data URL
   intelligence: number; // 智力 0-100
   physical: number; // 体力 0-100
@@ -35,6 +39,7 @@ export interface Houseguest {
   age: number;
   occupation: string;
   personality: string;
+  personalityTags: string[];
   hobbies: string;
   avatarDataUrl: string | null;
   intelligence: number; // 0-100
@@ -59,9 +64,10 @@ export function clampStat(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-/** 竞赛/受尊重程度所用的综合实力分：体力权重最高，其次智力，社交力略微加成 */
+/** 竞赛/受尊重程度所用的综合实力分：体力权重最高，其次智力，社交力略微加成；
+ * "好胜"性格标签会再加一点分（见 traits.ts） */
 export function getCompetitionScore(h: Houseguest): number {
-  return h.physical * 0.5 + h.intelligence * 0.3 + h.social * 0.2;
+  return h.physical * 0.5 + h.intelligence * 0.3 + h.social * 0.2 + competitionScoreTraitBonus(h.personalityTags);
 }
 
 export interface Relationship {

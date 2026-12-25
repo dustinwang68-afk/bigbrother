@@ -1,6 +1,12 @@
 import type { Houseguest, MemoryEventRecord, Season, Vote, WeekState } from './types';
 import { clampStat, getActiveHouseguests, getCompetitionScore, getCurrentWeekState } from './types';
 import { HAVE_NOT_ROOM_ID } from './house';
+import {
+  freeroamTrustBiasFromTraits,
+  grudgeEscalationBonusFromTraits,
+  hasRecognizedHobby,
+  shareHobby,
+} from './traits';
 import type { RNG } from './rng';
 import { trust, grudge, updateGrudge, updateTrust } from './relationships';
 import { pickNominees, scoreCandidateForNomination, type NominationContext } from './ai/nomination';
@@ -62,7 +68,8 @@ export function applyDailyNeeds(season: Season): Season {
       return { ...h, mood: clampStat(h.mood - 15), satiety: clampStat(h.satiety - 20) };
     }
     const hungerPenalty = h.satiety < 20 ? 5 : 0;
-    return { ...h, satiety: clampStat(h.satiety + 12), mood: clampStat(h.mood + 8 - hungerPenalty) };
+    const hobbyBonus = hasRecognizedHobby(h.hobbies) ? 2 : 0; // 有机会做自己爱好的事，心情额外好一点
+    return { ...h, satiety: clampStat(h.satiety + 12), mood: clampStat(h.mood + 8 - hungerPenalty + hobbyBonus) };
   });
   return { ...season, houseguests: nextHouseguests };
 }
@@ -202,10 +209,16 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
       const b = shuffled[i + 1];
       const socialBias = (a.social + b.social) / 200; // 0~1，社交力越高越容易升温
       const existingGrudge = grudge(nextRelationships, a.id, b.id);
-      const trustDelta = Math.round(2 + socialBias * 6 - existingGrudge / 25);
+      // 性格（外向/内向）与共同爱好也会影响这次偶遇的升温幅度
+      const traitBias = freeroamTrustBiasFromTraits(a.personalityTags) + freeroamTrustBiasFromTraits(b.personalityTags);
+      const hobbyBonus = shareHobby(a.hobbies, b.hobbies) ? 3 : 0;
+      const trustDelta = Math.round(2 + socialBias * 6 - existingGrudge / 25 + traitBias + hobbyBonus);
       nextRelationships = updateTrust(nextRelationships, a.id, b.id, trustDelta);
-      if (existingGrudge > 30 && rng.next() < 0.3) {
-        nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 50));
+      if (existingGrudge > 30) {
+        const escalationChance = 0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags);
+        if (rng.next() < escalationChance) {
+          nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 50));
+        }
       }
     }
   }

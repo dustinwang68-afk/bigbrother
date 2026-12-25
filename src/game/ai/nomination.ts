@@ -4,6 +4,7 @@ import { getCompetitionScore } from '../types';
 import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { computeBloodOnHandsBreakdown, getBetrayalCount } from './memory';
+import { nominationThreatWeightMultiplier } from '../traits';
 
 export function shareAlliance(aId: string, bId: string, alliances: Alliance[]): boolean {
   return alliances.some((a) => a.memberIds.includes(aId) && a.memberIds.includes(bId));
@@ -39,6 +40,8 @@ export interface NominationContext {
 
 export function scoreCandidateForNomination(context: NominationContext, candidate: Houseguest): number {
   const w = { ...DEFAULT_NOMINATION_WEIGHTS, ...context.weights };
+  // "强势"性格的 HOH 提名时更看重候选人的实际竞赛实力（见 traits.ts）
+  const threatWeight = w.threatWeight * nominationThreatWeightMultiplier(context.hoh.personalityTags);
 
   const threatFactor = getCompetitionScore(candidate) / 100;
   const allianceOppositionFactor = shareAlliance(context.hoh.id, candidate.id, context.alliances) ? 0 : 1;
@@ -51,7 +54,7 @@ export function scoreCandidateForNomination(context: NominationContext, candidat
   const betrayalFactor = getBetrayalCount(context.hohMemory, candidate.id) > 0 ? 1 : 0;
 
   return (
-    w.threatWeight * threatFactor +
+    threatWeight * threatFactor +
     w.allianceOppositionWeight * allianceOppositionFactor +
     w.distrustWeight * distrustFactor +
     w.grudgeWeight * grudgeFactor +

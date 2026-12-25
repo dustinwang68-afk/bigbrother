@@ -4,6 +4,7 @@ import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { shareAlliance } from './nomination';
 import { recordEvent } from './memory';
+import { betrayalMultiplierFromTraits } from '../traits';
 
 export interface VotingWeights {
   allianceAlignmentWeight: number;
@@ -116,8 +117,10 @@ export function decideVote(
   const grudgeTowardConsensusTarget = grudge(context.relationships, context.voter.id, consensus.targetId) / 100;
   // 社交力越高，越看重联盟关系网，背叛联盟共识的概率相应降低（最多降低 40%）
   const socialLoyaltyFactor = 1 - (context.voter.social / 100) * 0.4;
+  // 性格标签：谨慎/忠诚降低背叛概率，善变/情绪化提高（见 traits.ts）
+  const traitFactor = betrayalMultiplierFromTraits(context.voter.personalityTags);
   const betrayalProbability =
-    BASE_BETRAYAL_RATE * (1 - consensus.cohesion) * (1 + grudgeTowardConsensusTarget) * socialLoyaltyFactor;
+    BASE_BETRAYAL_RATE * (1 - consensus.cohesion) * (1 + grudgeTowardConsensusTarget) * socialLoyaltyFactor * traitFactor;
 
   if (rng.next() < betrayalProbability) {
     return { targetId: personalChoice, betrayed: true };

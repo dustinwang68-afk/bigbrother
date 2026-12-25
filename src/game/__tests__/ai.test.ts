@@ -15,6 +15,7 @@ function hg(id: string, skill = 50): Houseguest {
     age: 25,
     occupation: '待业',
     personality: '待定',
+    personalityTags: [],
     hobbies: '待定',
     avatarDataUrl: null,
     intelligence: skill,

@@ -35,6 +35,7 @@ function profileToSeasonSnapshot(p: HouseguestProfile): Houseguest {
     age: p.age,
     occupation: p.occupation,
     personality: p.personality,
+    personalityTags: p.personalityTags,
     hobbies: p.hobbies,
     avatarDataUrl: p.avatarDataUrl,
     intelligence: p.intelligence,

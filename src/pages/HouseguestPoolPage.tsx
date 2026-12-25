@@ -9,6 +9,8 @@ import {
   putHouseguestProfile,
 } from '../lib/db/indexedDb';
 import type { HouseguestProfile } from '../game/types';
+import { MAX_PERSONALITY_TAGS, PERSONALITY_TRAITS } from '../game/traits';
+import { generateRandomHouseguestDraft } from '../game/randomHouseguest';
 
 type DraftProfile = Omit<HouseguestProfile, 'id' | 'createdAt' | 'updatedAt' | 'seasonHistory'>;
 
@@ -17,6 +19,7 @@ const EMPTY_DRAFT: DraftProfile = {
   age: 25,
   occupation: '',
   personality: '',
+  personalityTags: [],
   hobbies: '',
   avatarDataUrl: null,
   intelligence: 50,
@@ -77,6 +80,7 @@ export function HouseguestPoolPage() {
       age: p.age,
       occupation: p.occupation,
       personality: p.personality,
+      personalityTags: p.personalityTags ?? [],
       hobbies: p.hobbies,
       avatarDataUrl: p.avatarDataUrl,
       intelligence: p.intelligence,
@@ -84,6 +88,21 @@ export function HouseguestPoolPage() {
       social: p.social,
     });
     setEditingId(p.id);
+  }
+
+  function toggleTag(tagId: string) {
+    setDraft((d) => {
+      if (d.personalityTags.includes(tagId)) {
+        return { ...d, personalityTags: d.personalityTags.filter((t) => t !== tagId) };
+      }
+      if (d.personalityTags.length >= MAX_PERSONALITY_TAGS) return d;
+      return { ...d, personalityTags: [...d.personalityTags, tagId] };
+    });
+  }
+
+  function handleRandomize() {
+    const generated = generateRandomHouseguestDraft();
+    setDraft((d) => ({ ...generated, avatarDataUrl: d.avatarDataUrl }));
   }
 
   async function handleSave() {
@@ -160,6 +179,15 @@ export function HouseguestPoolPage() {
                 <p className="text-xs text-white/40">
                   智力{p.intelligence} 体力{p.physical} 社交{p.social} · 参赛 {p.seasonHistory.length} 季
                 </p>
+                {p.personalityTags?.length > 0 && (
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {p.personalityTags.map((tagId) => (
+                      <span key={tagId} className="rounded-full bg-brand-accent/20 px-1.5 py-0.5 text-[10px] text-brand-accent">
+                        {PERSONALITY_TRAITS.find((t) => t.id === tagId)?.label ?? tagId}
+                      </span>
+                    ))}
+                  </p>
+                )}
               </div>
               <button onClick={() => openEdit(p)} className="min-h-11 shrink-0 px-2 text-sm text-brand-accent">
                 编辑
@@ -181,7 +209,15 @@ export function HouseguestPoolPage() {
       {editingId !== null && (
         <div className="fixed inset-0 z-40 overflow-y-auto bg-black/90 px-4 py-6">
           <div className="mx-auto max-w-md">
-            <h2 className="mb-4 text-lg font-bold">{editingId === 'new' ? '新建房客档案' : '编辑房客档案'}</h2>
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-bold">{editingId === 'new' ? '新建房客档案' : '编辑房客档案'}</h2>
+              <button
+                onClick={handleRandomize}
+                className="min-h-9 rounded-full border border-dashed border-white/20 px-3 text-xs text-white/60"
+              >
+                🎲 随机生成
+              </button>
+            </div>
 
             <div className="mb-4">
               <AvatarCropUpload
@@ -214,15 +250,38 @@ export function HouseguestPoolPage() {
               placeholder="例如：程序员、健身教练"
             />
 
-            <label className="mb-1 block text-xs text-white/60">性格</label>
+            <label className="mb-1 block text-xs text-white/60">性格描述（仅展示，不影响决策）</label>
             <input
               value={draft.personality}
               onChange={(e) => setDraft((d) => ({ ...d, personality: e.target.value }))}
-              className="mb-3 w-full rounded-lg bg-white/10 px-3 py-2"
+              className="mb-2 w-full rounded-lg bg-white/10 px-3 py-2"
               placeholder="例如：好胜、敏感、重情义"
             />
+            <label className="mb-1 block text-xs text-white/60">
+              性格标签（最多选 {MAX_PERSONALITY_TAGS} 个，真正影响游戏内决策）
+            </label>
+            <div className="mb-4 flex flex-wrap gap-2">
+              {PERSONALITY_TRAITS.map((trait) => {
+                const selected = draft.personalityTags.includes(trait.id);
+                return (
+                  <button
+                    key={trait.id}
+                    type="button"
+                    onClick={() => toggleTag(trait.id)}
+                    title={trait.effect}
+                    className={`min-h-9 rounded-full px-3 text-xs ${
+                      selected ? 'bg-brand-accent text-black' : 'bg-white/10 text-white/60'
+                    }`}
+                  >
+                    {trait.label}
+                  </button>
+                );
+              })}
+            </div>
 
-            <label className="mb-1 block text-xs text-white/60">爱好</label>
+            <label className="mb-1 block text-xs text-white/60">
+              爱好（关键词会影响自由活动日好感度与心情，例如健身/读书/棋牌/烹饪/园艺/音乐/台球/社交）
+            </label>
             <input
               value={draft.hobbies}
               onChange={(e) => setDraft((d) => ({ ...d, hobbies: e.target.value }))}
