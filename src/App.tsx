@@ -10,6 +10,7 @@ import { HouseguestsPage } from './pages/HouseguestsPage';
 import { HouseguestPoolPage } from './pages/HouseguestPoolPage';
 import { WeekPage } from './pages/WeekPage';
 import { JuryPage } from './pages/JuryPage';
+import { HousePage } from './pages/HousePage';
 
 export default function App() {
   return (
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="/seasons/:seasonId" element={<SeasonLayout />}>
           <Route index element={<SeasonPage />} />
           <Route path="houseguests" element={<HouseguestsPage />} />
+          <Route path="house" element={<HousePage />} />
           <Route path="week" element={<WeekPage />} />
           <Route path="jury" element={<JuryPage />} />
         </Route>

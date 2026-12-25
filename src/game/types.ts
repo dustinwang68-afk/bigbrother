@@ -44,6 +44,19 @@ export interface Houseguest {
   evictedWeek: number | null;
   /** 当前所在房间 id（供房屋可视化使用，自由活动阶段会变化） */
   currentRoom?: string;
+  /** 心情 0-100，影响状态显示与（未来）决策倾向 */
+  mood: number;
+  /** 饱腹感 0-100，长期过低会持续拖累心情 */
+  satiety: number;
+  /** 本周是否为贫民（保卫战失败者）：没有正常食物与洗澡权利，心情/饱腹感每天衰减更快 */
+  isHaveNot: boolean;
+}
+
+export const INITIAL_MOOD = 70;
+export const INITIAL_SATIETY = 70;
+
+export function clampStat(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
 }
 
 /** 竞赛/受尊重程度所用的综合实力分：体力权重最高，其次智力，社交力略微加成 */
@@ -81,6 +94,7 @@ export type WeekPhase =
   | 'hoh_competition'
   | 'nomination'
   | 'freeroam' // 第 3 / 6 天的自由活动日，没有赛制节点，仅供房客闲逛
+  | 'safety_competition' // 第 3 天的保卫战，输家本周成为贫民（住贫民房，无食物/洗澡权利）
   | 'veto_competition'
   | 'veto_decision'
   | 'voting'
@@ -91,13 +105,13 @@ export type WeekPhase =
 
 /**
  * 一周 7 天对应的节点安排（由玩家手动点击推进，不会自动连续执行）：
- * 第1天 HOH 竞赛 → 第2天 提名仪式 → 第3天 自由活动 → 第4天 Veto 竞赛 →
+ * 第1天 HOH 竞赛 → 第2天 提名仪式 → 第3天 自由活动 + 保卫战 → 第4天 Veto 竞赛 →
  * 第5天 Veto 仪式 → 第6天 自由活动 → 第7天 淘汰会议（投票+驱逐+陪审团更新一次性完成）
  */
 export const DAY_PHASE_LABEL: Record<number, string> = {
   1: 'HOH 竞赛',
   2: '提名仪式',
-  3: '自由活动日',
+  3: '自由活动日 / 保卫战',
   4: 'Veto 竞赛',
   5: 'Veto 仪式',
   6: '自由活动日',
@@ -118,6 +132,8 @@ export interface WeekState {
   votes: Vote[];
   evictedId: string | null;
   isDoubleEviction: boolean;
+  /** 本周保卫战（第3天）的输家：本周贫民，住贫民房、无食物/洗澡权利 */
+  haveNotIds: string[];
 }
 
 export interface JuryVoteRecord {

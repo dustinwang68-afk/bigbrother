@@ -81,6 +81,7 @@ function SeasonNavTabs({ seasonId }: { seasonId: string }) {
   const tabs = [
     { to: `/seasons/${seasonId}`, label: '总览' },
     { to: `/seasons/${seasonId}/houseguests`, label: '房客' },
+    { to: `/seasons/${seasonId}/house`, label: '房屋' },
     { to: `/seasons/${seasonId}/week`, label: '本周' },
     { to: `/seasons/${seasonId}/jury`, label: 'Jury' },
   ];

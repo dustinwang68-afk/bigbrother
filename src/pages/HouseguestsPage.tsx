@@ -49,12 +49,29 @@ export function HouseguestsPage() {
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">
                 {h.name} <span className="text-xs text-white/40">· {h.age} 岁</span>
+                {h.isHaveNot && (
+                  <span className="ml-1 rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                    本周贫民
+                  </span>
+                )}
               </p>
               <p className="truncate text-xs text-white/50">{h.occupation || '职业未填写'}</p>
-              <p className="truncate text-xs text-white/40">
+              <p className="mb-1 truncate text-xs text-white/40">
                 智{h.intelligence} 体{h.physical} 社{h.social}
                 {h.personality ? ` · ${h.personality}` : ''}
               </p>
+              {h.status === 'active' && (
+                <div className="flex gap-3">
+                  <div className="flex flex-1 items-center gap-1 text-[10px] text-white/40">
+                    <span className="w-6">心情</span>
+                    <Bar value={h.mood} colorClass={h.mood < 30 ? 'bg-red-500' : 'bg-yellow-400'} />
+                  </div>
+                  <div className="flex flex-1 items-center gap-1 text-[10px] text-white/40">
+                    <span className="w-6">饱腹</span>
+                    <Bar value={h.satiety} colorClass={h.satiety < 30 ? 'bg-red-500' : 'bg-green-500'} />
+                  </div>
+                </div>
+              )}
             </div>
             <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-xs">{STATUS_LABEL[h.status] ?? h.status}</span>
           </div>

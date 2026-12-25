@@ -2,15 +2,17 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
-import { getActiveHouseguests, getCurrentWeekState } from '../game/types';
+import { getActiveHouseguests, getCurrentWeekState, INITIAL_MOOD, INITIAL_SATIETY } from '../game/types';
 import type { Houseguest, HouseguestProfile } from '../game/types';
 import { listHouseguestProfiles, putHouseguestProfile } from '../lib/db/indexedDb';
+import { DEFAULT_ROOM_ID } from '../game/house';
 
 const PHASE_LABEL: Record<string, string> = {
   not_started: '未开始',
   hoh_competition: 'HOH 竞赛中',
   nomination: '提名中',
   freeroam: '自由活动日',
+  safety_competition: '保卫战进行中',
   veto_competition: 'Veto 竞赛中',
   veto_decision: 'Veto 决定中',
   voting: '投票中',
@@ -40,6 +42,10 @@ function profileToSeasonSnapshot(p: HouseguestProfile): Houseguest {
     social: p.social,
     status: 'active',
     evictedWeek: null,
+    currentRoom: DEFAULT_ROOM_ID,
+    mood: INITIAL_MOOD,
+    satiety: INITIAL_SATIETY,
+    isHaveNot: false,
   };
 }
 

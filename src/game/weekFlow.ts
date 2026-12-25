@@ -1,5 +1,6 @@
 import type { Houseguest, MemoryEventRecord, Season, Vote, WeekState } from './types';
-import { getActiveHouseguests, getCompetitionScore, getCurrentWeekState } from './types';
+import { clampStat, getActiveHouseguests, getCompetitionScore, getCurrentWeekState } from './types';
+import { HAVE_NOT_ROOM_ID } from './house';
 import type { RNG } from './rng';
 import { trust, grudge, updateGrudge, updateTrust } from './relationships';
 import { pickNominees, scoreCandidateForNomination, type NominationContext } from './ai/nomination';
@@ -49,12 +50,32 @@ function getMemory(season: Season, houseguestId: string): MemoryEventRecord[] {
   return season.memories[houseguestId] ?? [];
 }
 
+/**
+ * 每个节点推进代表一天过去：正常房客吃饱/洗漱，心情与饱腹感恢复；
+ * 本周贫民没有食物/洗澡权利，心情与饱腹感持续走低，饱腹感过低还会进一步拖累心情。
+ */
+export function applyDailyNeeds(season: Season): Season {
+  const activeIds = new Set(getActiveHouseguests(season).map((h) => h.id));
+  const nextHouseguests = season.houseguests.map((h) => {
+    if (!activeIds.has(h.id)) return h;
+    if (h.isHaveNot) {
+      return { ...h, mood: clampStat(h.mood - 15), satiety: clampStat(h.satiety - 20) };
+    }
+    const hungerPenalty = h.satiety < 20 ? 5 : 0;
+    return { ...h, satiety: clampStat(h.satiety + 12), mood: clampStat(h.mood + 8 - hungerPenalty) };
+  });
+  return { ...season, houseguests: nextHouseguests };
+}
+
 // ----------------------------------------------------------------------------
 // 1. startWeek
 // ----------------------------------------------------------------------------
 export function startWeek(season: Season): Season {
   const active = getActiveHouseguests(season);
   const nextWeekNumber = season.currentWeek + 1;
+  // 贫民身份只在当周有效，新的一周开始时所有人恢复正常
+  const resetHouseguests = season.houseguests.map((h) => (h.isHaveNot ? { ...h, isHaveNot: false } : h));
+  const resetSeason = { ...season, houseguests: resetHouseguests };
 
   if (active.length <= 2) {
     const finalWeek: WeekState = {
@@ -70,9 +91,10 @@ export function startWeek(season: Season): Season {
       votes: [],
       evictedId: null,
       isDoubleEviction: false,
+      haveNotIds: [],
     };
     return {
-      ...season,
+      ...resetSeason,
       currentWeek: nextWeekNumber,
       weeks: [...season.weeks, finalWeek],
       updatedAt: new Date().toISOString(),
@@ -92,10 +114,11 @@ export function startWeek(season: Season): Season {
     votes: [],
     evictedId: null,
     isDoubleEviction: false,
+    haveNotIds: [],
   };
 
   return {
-    ...season,
+    ...resetSeason,
     currentWeek: nextWeekNumber,
     status: 'in_progress',
     weeks: [...season.weeks, newWeek],
@@ -113,7 +136,7 @@ export function runHohCompetition(season: Season, rng: RNG): Season {
   const active = getActiveHouseguests(season);
   const hohId = weightedRandomPick(rng, active, getCompetitionScore);
 
-  return replaceCurrentWeek(season, { ...week, hohId, phase: 'nomination', currentDay: 1 });
+  return replaceCurrentWeek(applyDailyNeeds(season), { ...week, hohId, phase: 'nomination', currentDay: 1 });
 }
 
 // ----------------------------------------------------------------------------
@@ -153,7 +176,7 @@ export function nominate(season: Season, rng: RNG): Season {
     };
   }
 
-  return replaceCurrentWeek(nextSeason, { ...week, nominees, phase: 'freeroam', currentDay: 3 });
+  return replaceCurrentWeek(applyDailyNeeds(nextSeason), { ...week, nominees, phase: 'freeroam', currentDay: 3 });
 }
 
 // ----------------------------------------------------------------------------
@@ -187,13 +210,38 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
     }
   }
 
-  const nextDay = week.currentDay === 3 ? 4 : 7;
-  const nextPhase: WeekState['phase'] = week.currentDay === 3 ? 'veto_competition' : 'voting';
+  // 第 3 天自由活动结束后进入保卫战（仍是第 3 天）；第 6 天自由活动结束后直接进入第 7 天淘汰会议
+  const nextDay = week.currentDay === 3 ? 3 : 7;
+  const nextPhase: WeekState['phase'] = week.currentDay === 3 ? 'safety_competition' : 'voting';
 
   return replaceCurrentWeek(
-    { ...season, relationships: nextRelationships },
+    applyDailyNeeds({ ...season, relationships: nextRelationships }),
     { ...week, currentDay: nextDay, phase: nextPhase }
   );
+}
+
+// ----------------------------------------------------------------------------
+// 3.6 runSafetyCompetition —— 第 3 天保卫战：综合实力分最低的若干人本周成为贫民
+// （住贫民房、没有食物/洗澡权利，心情与饱腹感每天衰减更快）
+// ----------------------------------------------------------------------------
+export function runSafetyCompetition(season: Season, rng: RNG, numHaveNots = 2): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'safety_competition');
+
+  const active = getActiveHouseguests(season);
+  const scored = active.map((h) => ({ id: h.id, score: getCompetitionScore(h) + rng.next() * 30 }));
+  scored.sort((a, b) => a.score - b.score);
+  const loserCount = Math.min(numHaveNots, Math.max(0, active.length - 1));
+  const haveNotIds = scored.slice(0, loserCount).map((s) => s.id);
+  const haveNotSet = new Set(haveNotIds);
+
+  const nextHouseguests = season.houseguests.map((h) =>
+    haveNotSet.has(h.id) ? { ...h, isHaveNot: true, currentRoom: HAVE_NOT_ROOM_ID } : h
+  );
+
+  const nextSeason = applyDailyNeeds({ ...season, houseguests: nextHouseguests });
+
+  return replaceCurrentWeek(nextSeason, { ...week, haveNotIds, phase: 'veto_competition', currentDay: 4 });
 }
 
 // ----------------------------------------------------------------------------
@@ -216,7 +264,7 @@ export function runVetoCompetition(season: Season, rng: RNG): Season {
   const competitorHouseguests = vetoCompetitors.map((id) => getHouseguest(season, id));
   const vetoHolder = weightedRandomPick(rng, competitorHouseguests, getCompetitionScore);
 
-  return replaceCurrentWeek(season, {
+  return replaceCurrentWeek(applyDailyNeeds(season), {
     ...week,
     vetoCompetitors,
     vetoHolder,
@@ -257,7 +305,7 @@ export function vetoDecision(season: Season, rng: RNG): Season {
   const decision = decideVetoUsage(context, rng);
 
   if (!decision.useVeto) {
-    return replaceCurrentWeek(season, { ...week, vetoUsed: false, phase: 'freeroam', currentDay: 6 });
+    return replaceCurrentWeek(applyDailyNeeds(season), { ...week, vetoUsed: false, phase: 'freeroam', currentDay: 6 });
   }
 
   const savedId = decision.saveId!;
@@ -303,7 +351,7 @@ export function vetoDecision(season: Season, rng: RNG): Season {
     },
   };
 
-  return replaceCurrentWeek(nextSeason, {
+  return replaceCurrentWeek(applyDailyNeeds(nextSeason), {
     ...week,
     vetoUsed: true,
     replacementNominee: replacementId,
@@ -377,7 +425,7 @@ export function vote(season: Season, rng: RNG): Season {
   }
 
   return replaceCurrentWeek(
-    { ...season, memories: nextMemories },
+    applyDailyNeeds({ ...season, memories: nextMemories }),
     { ...week, votes, evictedId, phase: 'eviction' }
   );
 }
@@ -472,7 +520,8 @@ export function runWeek(season: Season, rng: RNG): Season {
 
   next = runHohCompetition(next, rng);
   next = nominate(next, rng);
-  next = runFreeroamDay(next, rng); // 第 3 天
+  next = runFreeroamDay(next, rng); // 第 3 天：自由活动
+  next = runSafetyCompetition(next, rng); // 第 3 天：保卫战
   next = runVetoCompetition(next, rng);
   next = vetoDecision(next, rng);
   next = runFreeroamDay(next, rng); // 第 6 天

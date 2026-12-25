@@ -10,6 +10,7 @@ import {
   runFinalJuryVote,
   runFreeroamDay,
   runHohCompetition,
+  runSafetyCompetition,
   runVetoCompetition,
   startWeek,
   updateJury,
@@ -43,8 +44,10 @@ function getNextAction(season: Season): NextAction | null {
       return { label: '第 2 天 · 进行提名仪式', run: nominate };
     case 'freeroam':
       return lastWeek.currentDay === 3
-        ? { label: '第 3 天 · 自由活动日（推进到第 4 天）', run: runFreeroamDay }
+        ? { label: '第 3 天 · 自由活动日（推进到保卫战）', run: runFreeroamDay }
         : { label: '第 6 天 · 自由活动日（推进到第 7 天）', run: runFreeroamDay };
+    case 'safety_competition':
+      return { label: '第 3 天 · 进行保卫战（决定本周贫民）', run: runSafetyCompetition };
     case 'veto_competition':
       return { label: '第 4 天 · 进行 Veto 竞赛', run: runVetoCompetition };
     case 'veto_decision':
@@ -91,6 +94,9 @@ export function WeekPage() {
     if (lastWeek.hohId) lines.push(`${nameOfFn(lastWeek.hohId)} 当选本周 HOH`);
     if (lastWeek.nominees.length > 0) {
       lines.push(`提名席：${lastWeek.nominees.map(nameOfFn).join(' 和 ')}`);
+    }
+    if (lastWeek.haveNotIds.length > 0) {
+      lines.push(`保卫战失利，本周贫民：${lastWeek.haveNotIds.map(nameOfFn).join('、')}（住贫民房，无食物/洗澡权利）`);
     }
     if (lastWeek.vetoHolder) lines.push(`${nameOfFn(lastWeek.vetoHolder)} 赢得 Veto`);
     if (lastWeek.vetoUsed) {
@@ -155,7 +161,7 @@ export function WeekPage() {
       )}
 
       <p className="mb-4 text-xs text-white/40">
-        每周节点：第1天 HOH竞赛 → 第2天 提名仪式 → 第3天 自由活动 → 第4天 Veto竞赛 → 第5天 Veto仪式 → 第6天 自由活动 → 第7天 淘汰会议，逐个手动推进。
+        每周节点：第1天 HOH竞赛 → 第2天 提名仪式 → 第3天 自由活动+保卫战 → 第4天 Veto竞赛 → 第5天 Veto仪式 → 第6天 自由活动 → 第7天 淘汰会议，逐个手动推进。
       </p>
 
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}

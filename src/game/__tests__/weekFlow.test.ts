@@ -9,6 +9,7 @@ import {
   runFinalJuryVote,
   runFreeroamDay,
   runHohCompetition,
+  runSafetyCompetition,
   runVetoCompetition,
   runWeek,
   startWeek,
@@ -34,6 +35,9 @@ function makeHouseguest(id: string, skill: number): Houseguest {
     social: skill,
     status: 'active',
     evictedWeek: null,
+    mood: 70,
+    satiety: 70,
+    isHaveNot: false,
   };
 }
 
@@ -104,6 +108,7 @@ describe('weekFlow: Veto 竞赛人数规则', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
+    next = runSafetyCompetition(next, rng);
     next = runVetoCompetition(next, rng);
 
     const week = next.weeks[0];
@@ -120,6 +125,7 @@ describe('weekFlow: Veto 竞赛人数规则', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
+    next = runSafetyCompetition(next, rng);
     next = runVetoCompetition(next, rng);
 
     const week = next.weeks[0];
@@ -142,6 +148,7 @@ describe('weekFlow: 平票由 HOH 决定', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
+    next = runSafetyCompetition(next, rng);
     next = runVetoCompetition(next, rng);
     next = vetoDecision(next, rng);
     next = runFreeroamDay(next, rng);
@@ -182,6 +189,7 @@ describe('weekFlow: 淘汰者进入 Jury', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
+    next = runSafetyCompetition(next, rng);
     next = runVetoCompetition(next, rng);
     next = vetoDecision(next, rng);
     next = runFreeroamDay(next, rng);
@@ -224,6 +232,41 @@ describe('weekFlow: 剩 2 人触发终局陪审团投票', () => {
     expect(result.winnerId).toBeTruthy();
     expect(result.runnerUpId).toBeTruthy();
     expect(result.winnerId).not.toBe(result.runnerUpId);
+  });
+});
+
+describe('weekFlow: 保卫战与贫民心情/饱腹感', () => {
+  it('保卫战输家本周被标记为贫民，心情/饱腹感随后续天数走低，下周重置', () => {
+    const season = makeSeason(8);
+    const rng = createSeededRng('havenot-seed');
+
+    let next = startWeek(season);
+    next = runHohCompetition(next, rng);
+    next = nominate(next, rng);
+    next = runFreeroamDay(next, rng); // 第 3 天自由活动
+    next = runSafetyCompetition(next, rng, 2);
+
+    const week = next.weeks[0];
+    expect(week.haveNotIds).toHaveLength(2);
+    const haveNots = next.houseguests.filter((h) => week.haveNotIds.includes(h.id));
+    expect(haveNots.every((h) => h.isHaveNot)).toBe(true);
+
+    const moodAfterSafety = haveNots[0].mood;
+    next = runVetoCompetition(next, rng); // 再过一天，贫民心情/饱腹感应继续下降
+    const haveNotAfterVetoComp = next.houseguests.find((h) => h.id === haveNots[0].id)!;
+    expect(haveNotAfterVetoComp.mood).toBeLessThan(moodAfterSafety);
+
+    next = vetoDecision(next, rng);
+    next = runFreeroamDay(next, rng); // 第 6 天
+    next = vote(next, rng);
+    next = evict(next);
+    next = updateJury(next);
+    next = startWeek(next); // 进入下一周，贫民身份应重置
+
+    const survivingHaveNot = next.houseguests.find((h) => h.id === haveNots[0].id);
+    if (survivingHaveNot) {
+      expect(survivingHaveNot.isHaveNot).toBe(false);
+    }
   });
 });
 

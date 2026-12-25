@@ -22,6 +22,9 @@ function hg(id: string, skill = 50): Houseguest {
     social: skill,
     status: 'active',
     evictedWeek: null,
+    mood: 70,
+    satiety: 70,
+    isHaveNot: false,
   };
 }
 
@@ -175,6 +178,7 @@ describe('jury: 惩罚"沾血记录"', () => {
         votes: [],
         evictedId: 'someoneElse',
         isDoubleEviction: false,
+        haveNotIds: [],
       },
     ];
 
