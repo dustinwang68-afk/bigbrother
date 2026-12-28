@@ -82,6 +82,7 @@ function SeasonNavTabs({ seasonId }: { seasonId: string }) {
     { to: `/seasons/${seasonId}`, label: '总览' },
     { to: `/seasons/${seasonId}/houseguests`, label: '房客' },
     { to: `/seasons/${seasonId}/house`, label: '房屋' },
+    { to: `/seasons/${seasonId}/relationships`, label: '好感度' },
     { to: `/seasons/${seasonId}/week`, label: '本周' },
     { to: `/seasons/${seasonId}/jury`, label: 'Jury' },
   ];
