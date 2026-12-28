@@ -55,6 +55,22 @@ export async function cropImageToCircle(
   return canvas.toDataURL('image/png');
 }
 
+/**
+ * 批量导入头像时用：不弹裁剪框，直接取图片中间的最大正方形区域，裁成圆形头像。
+ * 适合"文件名匹配批量上传"这种一次处理很多张图、没法逐张手动调裁剪框的场景。
+ */
+export async function autoCropToCircleCenterSquare(imageSrc: string, outputSize = 256): Promise<string> {
+  const image = await loadImage(imageSrc);
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  const cropPixels: PixelCrop = {
+    x: (image.naturalWidth - side) / 2,
+    y: (image.naturalHeight - side) / 2,
+    width: side,
+    height: side,
+  };
+  return cropImageToCircle(imageSrc, cropPixels, outputSize);
+}
+
 export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 import { LoadingSkeleton } from '../components/LoadingSkeleton';
@@ -12,6 +12,15 @@ import type { HouseguestProfile } from '../game/types';
 import { MAX_PERSONALITY_TAGS, PERSONALITY_TRAITS } from '../game/traits';
 import { generateRandomHouseguestDraft } from '../game/randomHouseguest';
 import { generateTennisHouseguestDrafts } from '../game/tennisHouseguests';
+import { autoCropToCircleCenterSquare, readFileAsDataUrl } from '../lib/cropImage';
+
+function normalizeNameForMatch(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
 
 type DraftProfile = Omit<HouseguestProfile, 'id' | 'createdAt' | 'updatedAt' | 'seasonHistory'>;
 
@@ -62,6 +71,8 @@ export function HouseguestPoolPage() {
   const [draft, setDraft] = useState<DraftProfile>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
+  const [avatarImporting, setAvatarImporting] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement>(null);
 
   async function reload() {
     setProfiles(await listHouseguestProfiles());
@@ -166,6 +177,43 @@ export function HouseguestPoolPage() {
     }
   }
 
+  async function handleBulkAvatarFiles(fileList: FileList | null) {
+    if (!fileList || fileList.length === 0) return;
+    setAvatarImporting(true);
+    try {
+      const currentProfiles = profiles ?? (await listHouseguestProfiles());
+      const byNormalizedName = new Map(currentProfiles.map((p) => [normalizeNameForMatch(p.name), p]));
+      const now = new Date().toISOString();
+      let matchedCount = 0;
+      const unmatched: string[] = [];
+
+      for (const file of Array.from(fileList)) {
+        const baseName = file.name.replace(/\.[^.]+$/, '');
+        const profile = byNormalizedName.get(normalizeNameForMatch(baseName));
+        if (!profile) {
+          unmatched.push(file.name);
+          continue;
+        }
+        const rawDataUrl = await readFileAsDataUrl(file);
+        const avatarDataUrl = await autoCropToCircleCenterSquare(rawDataUrl);
+        await putHouseguestProfile({ ...profile, avatarDataUrl, updatedAt: now });
+        matchedCount += 1;
+      }
+
+      await reload();
+
+      const summary =
+        `成功匹配并导入 ${matchedCount} / ${fileList.length} 张头像。` +
+        (unmatched.length > 0
+          ? `\n\n以下 ${unmatched.length} 个文件名没有匹配到房客姓名（请改成跟房客姓名完全一致再试一次）：\n${unmatched.slice(0, 20).join('\n')}${unmatched.length > 20 ? '\n…' : ''}`
+          : '');
+      window.alert(summary);
+    } finally {
+      setAvatarImporting(false);
+      if (avatarFileInputRef.current) avatarFileInputRef.current.value = '';
+    }
+  }
+
   async function handleDelete(id: string) {
     if (!window.confirm('确定删除这位房客的档案吗？已参加过的赛季内数据不受影响。')) return;
     await deleteHouseguestProfile(id);
@@ -188,10 +236,29 @@ export function HouseguestPoolPage() {
       <button
         onClick={handleImportTennisHouseguests}
         disabled={bulkImporting}
-        className="mb-4 min-h-11 w-full rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/70 disabled:opacity-50"
+        className="mb-2 min-h-11 w-full rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/70 disabled:opacity-50"
       >
         {bulkImporting ? '生成中…（100 人需要几秒）' : '🎾 批量导入原创网球主题房客（ATP+WTA 各 50 位）'}
       </button>
+
+      <input
+        ref={avatarFileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => void handleBulkAvatarFiles(e.target.files)}
+      />
+      <button
+        onClick={() => avatarFileInputRef.current?.click()}
+        disabled={avatarImporting}
+        className="mb-4 min-h-11 w-full rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/70 disabled:opacity-50"
+      >
+        {avatarImporting ? '匹配导入中…' : '📁 批量导入头像（文件名 = 房客姓名，自动匹配）'}
+      </button>
+      <p className="mb-4 text-xs text-white/40">
+        先把图片文件改名成跟房客姓名完全一样（例如"Luca Veron.jpg"），一次性多选上传，会自动匹配并裁成圆形头像；没匹配上的文件名会在导入后列出来。图片是你自己准备的素材，我这边只负责按文件名匹配和裁剪，不会帮你下载或生成任何人的照片。
+      </p>
 
       {profiles === null && <LoadingSkeleton lines={3} />}
 
