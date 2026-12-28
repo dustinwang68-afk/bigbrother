@@ -11,8 +11,10 @@ import {
 import type { HouseguestProfile } from '../game/types';
 import { MAX_PERSONALITY_TAGS, PERSONALITY_TRAITS } from '../game/traits';
 import { generateRandomHouseguestDraft } from '../game/randomHouseguest';
-import { generateTennisHouseguestDrafts } from '../game/tennisHouseguests';
 import { autoCropToCircleCenterSquare, readFileAsDataUrl } from '../lib/cropImage';
+
+/** 旧版"网球主题批量导入"功能生成的房客，职业字段里会带这个关键词，用于一次性清理 */
+const TENNIS_OCCUPATION_KEYWORD = '职业网球运动员';
 
 function normalizeNameForMatch(name: string): string {
   return name
@@ -70,7 +72,6 @@ export function HouseguestPoolPage() {
   const [editingId, setEditingId] = useState<string | null>(null); // null = 未打开编辑；'new' = 新建
   const [draft, setDraft] = useState<DraftProfile>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
-  const [bulkImporting, setBulkImporting] = useState(false);
   const [avatarImporting, setAvatarImporting] = useState(false);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
 
@@ -79,7 +80,19 @@ export function HouseguestPoolPage() {
   }
 
   useEffect(() => {
-    void reload();
+    void (async () => {
+      const all = await listHouseguestProfiles();
+      const tennisOnes = all.filter((p) => p.occupation.includes(TENNIS_OCCUPATION_KEYWORD));
+      if (tennisOnes.length > 0) {
+        for (const p of tennisOnes) {
+          await deleteHouseguestProfile(p.id);
+        }
+        window.alert(`已自动清除房客库里 ${tennisOnes.length} 位网球主题房客，该批量导入功能也已下线。`);
+        setProfiles(await listHouseguestProfiles());
+      } else {
+        setProfiles(all);
+      }
+    })();
   }, []);
 
   function openCreate() {
@@ -149,34 +162,6 @@ export function HouseguestPoolPage() {
     }
   }
 
-  async function handleImportTennisHouseguests() {
-    if (
-      !window.confirm(
-        '将生成 50 位原创 ATP 风格 + 50 位原创 WTA 风格网球主题房客（虚构姓名，不对应真实球员），头像留空，可以之后自己上传。确定导入这 100 位吗？'
-      )
-    ) {
-      return;
-    }
-    setBulkImporting(true);
-    try {
-      const existingNames = (profiles ?? []).map((p) => p.name);
-      const drafts = generateTennisHouseguestDrafts(existingNames);
-      const now = new Date().toISOString();
-      for (const draft of drafts) {
-        await putHouseguestProfile({
-          ...draft,
-          id: crypto.randomUUID(),
-          createdAt: now,
-          updatedAt: now,
-          seasonHistory: [],
-        });
-      }
-      await reload();
-    } finally {
-      setBulkImporting(false);
-    }
-  }
-
   async function handleBulkAvatarFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
     setAvatarImporting(true);
@@ -232,14 +217,6 @@ export function HouseguestPoolPage() {
       <p className="mb-4 text-sm text-white/50">
         房客库里的档案可以反复用于不同赛季（全明星赛季），每次加入赛季时会复制一份独立快照。
       </p>
-
-      <button
-        onClick={handleImportTennisHouseguests}
-        disabled={bulkImporting}
-        className="mb-2 min-h-11 w-full rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/70 disabled:opacity-50"
-      >
-        {bulkImporting ? '生成中…（100 人需要几秒）' : '🎾 批量导入原创网球主题房客（ATP+WTA 各 50 位）'}
-      </button>
 
       <input
         ref={avatarFileInputRef}
