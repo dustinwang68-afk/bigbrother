@@ -60,6 +60,9 @@ export interface Houseguest {
 export const INITIAL_MOOD = 70;
 export const INITIAL_SATIETY = 70;
 
+/** 在住房客人数低于这个数字后，不再进行保卫战 / 不再有贫民 */
+export const HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS = 8;
+
 export function clampStat(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
@@ -107,6 +110,11 @@ export type WeekPhase =
   | 'eviction'
   | 'jury_update'
   | 'week_complete'
+  // 剩 3 人时的终极 HOH 三连赛（分三天进行）+ 终极 HOH 驱逐决定
+  | 'final_hoh_part1'
+  | 'final_hoh_part2'
+  | 'final_hoh_part3'
+  | 'final_hoh_decision'
   | 'final_jury_vote';
 
 /**
@@ -117,7 +125,7 @@ export type WeekPhase =
 export const DAY_PHASE_LABEL: Record<number, string> = {
   1: 'HOH 竞赛',
   2: '提名仪式',
-  3: '自由活动日 / 保卫战',
+  3: '自由活动日（在住人数≥8 时含保卫战）',
   4: 'Veto 竞赛',
   5: 'Veto 仪式',
   6: '自由活动日',
@@ -142,6 +150,10 @@ export interface WeekState {
   isDoubleEviction: boolean;
   /** 本周保卫战（第3天）的输家：本周贫民，住贫民房、无食物/洗澡权利 */
   haveNotIds: string[];
+  /** 剩 3 人终局：第一轮终极 HOH 赛的获胜者（自动晋级第三轮） */
+  finalHohPart1WinnerId: string | null;
+  /** 剩 3 人终局：第二轮（第一轮的两位输家对战）获胜者（晋级第三轮） */
+  finalHohPart2WinnerId: string | null;
 }
 
 export interface JuryVoteRecord {

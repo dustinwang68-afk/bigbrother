@@ -6,6 +6,10 @@ import {
   evict,
   isFinalTwo,
   nominate,
+  runFinalHohDecision,
+  runFinalHohPart1,
+  runFinalHohPart2,
+  runFinalHohPart3,
   runFinalJuryVote,
   runFreeroamDay,
   runHohCompetition,
@@ -109,7 +113,9 @@ describe('weekFlow: Veto 竞赛人数规则', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
-    next = runSafetyCompetition(next, rng);
+    if (next.weeks[0].phase === 'safety_competition') {
+      next = runSafetyCompetition(next, rng);
+    }
     next = runVetoCompetition(next, rng);
 
     const week = next.weeks[0];
@@ -126,7 +132,9 @@ describe('weekFlow: Veto 竞赛人数规则', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
-    next = runSafetyCompetition(next, rng);
+    if (next.weeks[0].phase === 'safety_competition') {
+      next = runSafetyCompetition(next, rng);
+    }
     next = runVetoCompetition(next, rng);
 
     const week = next.weeks[0];
@@ -149,7 +157,9 @@ describe('weekFlow: 平票由 HOH 决定', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
-    next = runSafetyCompetition(next, rng);
+    if (next.weeks[0].phase === 'safety_competition') {
+      next = runSafetyCompetition(next, rng);
+    }
     next = runVetoCompetition(next, rng);
     next = vetoDecision(next, rng);
     next = runFreeroamDay(next, rng);
@@ -190,7 +200,9 @@ describe('weekFlow: 淘汰者进入 Jury', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng);
-    next = runSafetyCompetition(next, rng);
+    if (next.weeks[0].phase === 'safety_competition') {
+      next = runSafetyCompetition(next, rng);
+    }
     next = runVetoCompetition(next, rng);
     next = vetoDecision(next, rng);
     next = runFreeroamDay(next, rng);
@@ -245,7 +257,9 @@ describe('weekFlow: 保卫战与贫民心情/饱腹感', () => {
     next = runHohCompetition(next, rng);
     next = nominate(next, rng);
     next = runFreeroamDay(next, rng); // 第 3 天自由活动
-    next = runSafetyCompetition(next, rng, 2);
+    if (next.weeks[0].phase === 'safety_competition') {
+      next = runSafetyCompetition(next, rng, 2);
+    }
 
     const week = next.weeks[0];
     expect(week.haveNotIds).toHaveLength(2);
@@ -281,7 +295,9 @@ describe('weekFlow: HOH 本周安全，不参加保卫战', () => {
       next = runHohCompetition(next, rng);
       next = nominate(next, rng);
       next = runFreeroamDay(next, rng);
-      next = runSafetyCompetition(next, rng);
+      if (next.weeks[0].phase === 'safety_competition') {
+        next = runSafetyCompetition(next, rng);
+      }
 
       const week = next.weeks[0];
       expect(week.haveNotIds).not.toContain(week.hohId);
@@ -302,7 +318,9 @@ describe('weekFlow: Veto 替补提名人规则', () => {
       next = nominate(next, rng);
       const originalNominees = next.weeks[0].nominees;
       next = runFreeroamDay(next, rng);
-      next = runSafetyCompetition(next, rng);
+      if (next.weeks[0].phase === 'safety_competition') {
+        next = runSafetyCompetition(next, rng);
+      }
       next = runVetoCompetition(next, rng);
       const vetoHolderId = next.weeks[0].vetoHolder!;
       next = vetoDecision(next, rng);
@@ -318,6 +336,79 @@ describe('weekFlow: Veto 替补提名人规则', () => {
         expect(week.vetoSavedId).toBeNull();
         expect(week.nominees).toEqual(originalNominees);
       }
+    }
+  });
+});
+
+describe('weekFlow: 在住人数低于 8 人时不再有保卫战/贫民', () => {
+  it('人数不足 8 人时，第 3 天自由活动后直接进入 Veto 竞赛，没有人被标记为贫民', () => {
+    const season = makeSeason(7);
+    const rng = createSeededRng('no-havenot-seed');
+
+    let next = startWeek(season);
+    next = runHohCompetition(next, rng);
+    next = nominate(next, rng);
+    next = runFreeroamDay(next, rng);
+
+    const week = next.weeks[0];
+    expect(week.phase).toBe('veto_competition');
+    expect(week.currentDay).toBe(4);
+    expect(week.haveNotIds).toHaveLength(0);
+    expect(next.houseguests.every((h) => !h.isHaveNot)).toBe(true);
+  });
+
+  it('人数恰好 8 人时，仍然正常进行保卫战', () => {
+    const season = makeSeason(8);
+    const rng = createSeededRng('havenot-boundary-seed');
+
+    let next = startWeek(season);
+    next = runHohCompetition(next, rng);
+    next = nominate(next, rng);
+    next = runFreeroamDay(next, rng);
+
+    expect(next.weeks[0].phase).toBe('safety_competition');
+  });
+});
+
+describe('weekFlow: 剩 3 人触发终极 HOH 三连赛', () => {
+  it('startWeek 在剩 3 人时进入 final_hoh_part1，而不是常规 HOH 竞赛或终局投票', () => {
+    const season = makeSeason(3);
+    const next = startWeek(season);
+    expect(next.weeks[0].phase).toBe('final_hoh_part1');
+  });
+
+  it('三连赛走完后恰好驱逐 1 人，进入陪审团，剩 2 人', () => {
+    for (let seedIndex = 0; seedIndex < 10; seedIndex++) {
+      const season = makeSeason(3, 1); // 第一周起就进入陪审团阶段
+      const rng = createSeededRng(`final-three-seed-${seedIndex}`);
+
+      let next = startWeek(season);
+      next = runFinalHohPart1(next, rng);
+      expect(next.weeks[0].finalHohPart1WinnerId).toBeTruthy();
+
+      next = runFinalHohPart2(next, rng);
+      expect(next.weeks[0].finalHohPart2WinnerId).toBeTruthy();
+      expect(next.weeks[0].finalHohPart2WinnerId).not.toBe(next.weeks[0].finalHohPart1WinnerId);
+
+      next = runFinalHohPart3(next, rng);
+      const finalHohId = next.weeks[0].hohId;
+      expect([next.weeks[0].finalHohPart1WinnerId, next.weeks[0].finalHohPart2WinnerId]).toContain(finalHohId);
+
+      next = runFinalHohDecision(next, rng);
+      const evictedId = next.weeks[0].evictedId;
+      expect(evictedId).toBeTruthy();
+      expect(evictedId).not.toBe(finalHohId);
+
+      next = evict(next);
+      next = updateJury(next);
+
+      expect(next.weeks[0].phase).toBe('week_complete');
+      expect(getActiveHouseguests(next)).toHaveLength(2);
+      expect(next.jury.some((j) => j.houseguestId === evictedId)).toBe(true);
+
+      // 下一周应直接进入最终二人陪审团投票
+      const finalWeek = startWeek(next);
+      expect(finalWeek.weeks[1].phase).toBe('final_jury_vote');
     }
   });
 });

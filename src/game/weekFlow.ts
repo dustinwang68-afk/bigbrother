@@ -1,5 +1,11 @@
 import type { Houseguest, MemoryEventRecord, Season, Vote, WeekState } from './types';
-import { clampStat, getActiveHouseguests, getCompetitionScore, getCurrentWeekState } from './types';
+import {
+  clampStat,
+  getActiveHouseguests,
+  getCompetitionScore,
+  getCurrentWeekState,
+  HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS,
+} from './types';
 import { HAVE_NOT_ROOM_ID } from './house';
 import {
   freeroamTrustBiasFromTraits,
@@ -100,11 +106,42 @@ export function startWeek(season: Season): Season {
       evictedId: null,
       isDoubleEviction: false,
       haveNotIds: [],
+      finalHohPart1WinnerId: null,
+      finalHohPart2WinnerId: null,
     };
     return {
       ...resetSeason,
       currentWeek: nextWeekNumber,
       weeks: [...season.weeks, finalWeek],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
+  if (active.length === 3) {
+    // 剩 3 人：不再有常规提名/投票，改为三连赛终极 HOH + 终极 HOH 驱逐决定
+    const finalThreeWeek: WeekState = {
+      week: nextWeekNumber,
+      phase: 'final_hoh_part1',
+      currentDay: 1,
+      hohId: null,
+      nominees: [],
+      vetoCompetitors: [],
+      vetoHolder: null,
+      vetoUsed: false,
+      vetoSavedId: null,
+      replacementNominee: null,
+      votes: [],
+      evictedId: null,
+      isDoubleEviction: false,
+      haveNotIds: [],
+      finalHohPart1WinnerId: null,
+      finalHohPart2WinnerId: null,
+    };
+    return {
+      ...resetSeason,
+      currentWeek: nextWeekNumber,
+      status: 'in_progress',
+      weeks: [...season.weeks, finalThreeWeek],
       updatedAt: new Date().toISOString(),
     };
   }
@@ -124,6 +161,8 @@ export function startWeek(season: Season): Season {
     evictedId: null,
     isDoubleEviction: false,
     haveNotIds: [],
+    finalHohPart1WinnerId: null,
+    finalHohPart2WinnerId: null,
   };
 
   return {
@@ -225,9 +264,18 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
     }
   }
 
-  // 第 3 天自由活动结束后进入保卫战（仍是第 3 天）；第 6 天自由活动结束后直接进入第 7 天淘汰会议
-  const nextDay = week.currentDay === 3 ? 3 : 7;
-  const nextPhase: WeekState['phase'] = week.currentDay === 3 ? 'safety_competition' : 'voting';
+  // 第 3 天自由活动结束后：在住人数 ≥8 时进入保卫战（仍是第 3 天），
+  // 低于 8 人则不再有贫民，直接跳到第 4 天 Veto 竞赛；第 6 天自由活动结束后直接进入第 7 天淘汰会议
+  const hasSafetyCompetition = active.length >= HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS;
+  let nextDay: number;
+  let nextPhase: WeekState['phase'];
+  if (week.currentDay === 3) {
+    nextDay = hasSafetyCompetition ? 3 : 4;
+    nextPhase = hasSafetyCompetition ? 'safety_competition' : 'veto_competition';
+  } else {
+    nextDay = 7;
+    nextPhase = 'voting';
+  }
 
   return replaceCurrentWeek(
     applyDailyNeeds({ ...season, relationships: nextRelationships }),
@@ -535,6 +583,96 @@ export function runFinalJuryVote(season: Season, rng: RNG): Season {
 }
 
 // ----------------------------------------------------------------------------
+// 终局：剩 3 人时的三连赛终极 HOH（分三天进行）+ 终极 HOH 驱逐决定
+// 第1天 第一轮（3人同场）→ 第2天 第二轮（第一轮两位输家对战）→
+// 第3天 第三轮（第一轮赢家 vs 第二轮赢家，胜者成为终极 HOH）→
+// 第4天 终极 HOH 决定驱逐谁（另外两人中的一位，另一位与终极 HOH 一起进入最终二人投票）
+// ----------------------------------------------------------------------------
+export function runFinalHohPart1(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'final_hoh_part1');
+
+  const active = getActiveHouseguests(season);
+  if (active.length !== 3) {
+    throw new Error('weekFlow: 终极 HOH 第一轮需要恰好 3 位在住选手');
+  }
+  const winnerId = weightedRandomPick(rng, active, getCompetitionScore);
+
+  return replaceCurrentWeek(applyDailyNeeds(season), {
+    ...week,
+    finalHohPart1WinnerId: winnerId,
+    phase: 'final_hoh_part2',
+    currentDay: 2,
+  });
+}
+
+export function runFinalHohPart2(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'final_hoh_part2');
+  if (!week.finalHohPart1WinnerId) throw new Error('weekFlow: 缺少终极 HOH 第一轮获胜者');
+
+  const active = getActiveHouseguests(season);
+  const competitors = active.filter((h) => h.id !== week.finalHohPart1WinnerId);
+  if (competitors.length !== 2) {
+    throw new Error('weekFlow: 终极 HOH 第二轮需要恰好 2 位选手（第一轮的两位输家）');
+  }
+  const winnerId = weightedRandomPick(rng, competitors, getCompetitionScore);
+
+  return replaceCurrentWeek(applyDailyNeeds(season), {
+    ...week,
+    finalHohPart2WinnerId: winnerId,
+    phase: 'final_hoh_part3',
+    currentDay: 3,
+  });
+}
+
+export function runFinalHohPart3(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'final_hoh_part3');
+  if (!week.finalHohPart1WinnerId || !week.finalHohPart2WinnerId) {
+    throw new Error('weekFlow: 缺少终极 HOH 第一/二轮获胜者');
+  }
+
+  const finalists = [
+    getHouseguest(season, week.finalHohPart1WinnerId),
+    getHouseguest(season, week.finalHohPart2WinnerId),
+  ];
+  const winnerId = weightedRandomPick(rng, finalists, getCompetitionScore);
+
+  return replaceCurrentWeek(applyDailyNeeds(season), {
+    ...week,
+    hohId: winnerId, // 本周（终局）的终极 HOH
+    phase: 'final_hoh_decision',
+    currentDay: 4,
+  });
+}
+
+export function runFinalHohDecision(season: Season, rng: RNG): Season {
+  const week = requireCurrentWeek(season);
+  assertPhase(week, 'final_hoh_decision');
+  if (!week.hohId) throw new Error('weekFlow: 缺少终极 HOH');
+
+  const active = getActiveHouseguests(season);
+  const others = active.filter((h) => h.id !== week.hohId);
+  if (others.length !== 2) {
+    throw new Error('weekFlow: 终极 HOH 驱逐决定需要恰好另外 2 位选手');
+  }
+
+  // 终极 HOH 独自决定驱逐另外两人中的哪一位（信任更低/怨恨更深的那位出局），
+  // 留下的另一位与终极 HOH 一起进入最终二人陪审团投票
+  const scoreA = (100 - trust(season.relationships, week.hohId, others[0].id)) + grudge(season.relationships, week.hohId, others[0].id);
+  const scoreB = (100 - trust(season.relationships, week.hohId, others[1].id)) + grudge(season.relationships, week.hohId, others[1].id);
+  let evictedId: string;
+  if (scoreA === scoreB) {
+    evictedId = rng.pick([others[0].id, others[1].id]);
+  } else {
+    evictedId = scoreA > scoreB ? others[0].id : others[1].id;
+  }
+
+  return replaceCurrentWeek(applyDailyNeeds(season), { ...week, evictedId, phase: 'eviction' });
+}
+
+// ----------------------------------------------------------------------------
 // runWeek —— 一次性跑完整周（供测试 / UI 的"推进一周"快捷入口使用）
 // ----------------------------------------------------------------------------
 export function runWeek(season: Season, rng: RNG): Season {
@@ -545,10 +683,22 @@ export function runWeek(season: Season, rng: RNG): Season {
     return runFinalJuryVote(next, rng);
   }
 
+  if (week.phase === 'final_hoh_part1') {
+    next = runFinalHohPart1(next, rng);
+    next = runFinalHohPart2(next, rng);
+    next = runFinalHohPart3(next, rng);
+    next = runFinalHohDecision(next, rng);
+    next = evict(next);
+    next = updateJury(next);
+    return next;
+  }
+
   next = runHohCompetition(next, rng);
   next = nominate(next, rng);
   next = runFreeroamDay(next, rng); // 第 3 天：自由活动
-  next = runSafetyCompetition(next, rng); // 第 3 天：保卫战
+  if (requireCurrentWeek(next).phase === 'safety_competition') {
+    next = runSafetyCompetition(next, rng); // 第 3 天：保卫战（在住人数 <8 时会被跳过）
+  }
   next = runVetoCompetition(next, rng);
   next = vetoDecision(next, rng);
   next = runFreeroamDay(next, rng); // 第 6 天

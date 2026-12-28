@@ -181,6 +181,8 @@ describe('jury: 惩罚"沾血记录"', () => {
         evictedId: 'someoneElse',
         isDoubleEviction: false,
         haveNotIds: [],
+        finalHohPart1WinnerId: null,
+        finalHohPart2WinnerId: null,
       },
     ];
 

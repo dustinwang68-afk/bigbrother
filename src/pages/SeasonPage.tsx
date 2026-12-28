@@ -19,6 +19,10 @@ const PHASE_LABEL: Record<string, string> = {
   eviction: '驱逐结算中',
   jury_update: '陪审团更新中',
   week_complete: '本周已完成',
+  final_hoh_part1: '终极 HOH 第一轮',
+  final_hoh_part2: '终极 HOH 第二轮',
+  final_hoh_part3: '终极 HOH 第三轮',
+  final_hoh_decision: '终极 HOH 驱逐决定中',
   final_jury_vote: '终局陪审团投票',
 };
 

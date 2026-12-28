@@ -2,11 +2,15 @@ import { useMemo, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
 import { createSeededRng, type RNG } from '../game/rng';
-import { getActiveHouseguests, type Season, type WeekState } from '../game/types';
+import { getActiveHouseguests, HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS, type Season, type WeekState } from '../game/types';
 import {
   evict,
   isFinalTwo,
   nominate,
+  runFinalHohDecision,
+  runFinalHohPart1,
+  runFinalHohPart2,
+  runFinalHohPart3,
   runFinalJuryVote,
   runFreeroamDay,
   runHohCompetition,
@@ -17,6 +21,10 @@ import {
   vetoDecision,
   vote,
 } from '../game/weekFlow';
+
+function isFinalThree(season: Season): boolean {
+  return getActiveHouseguests(season).length === 3;
+}
 
 function nameOf(houseguests: { id: string; name: string }[], id: string | null) {
   if (!id) return '未知';
@@ -35,6 +43,11 @@ const PHASE_EXPLAINER: Record<string, string> = {
   veto_decision:
     '规则：Veto 得主决定是否使用否决权救下一位提名人；若使用，原提名人中留下的那位继续留在提名席，HOH 会在剩余房客（不含 HOH、Veto 得主、两位原提名人）中选一位替补提名人。',
   voting: '规则：除 HOH 和提名人以外的所有在住房客投票，得票多者出局；如果平票，由 HOH 投决胜票决定。',
+  final_hoh_part1: '规则：只剩最后 3 人，不再有常规提名投票，改为终极 HOH 三连赛。第一轮 3 人同场竞技，获胜者直接晋级第三轮。',
+  final_hoh_part2: '规则：第一轮的两位输家在第二轮一对一较量，获胜者晋级第三轮，与第一轮获胜者会师。',
+  final_hoh_part3: '规则：第一轮获胜者 vs 第二轮获胜者，胜出的一方成为终极 HOH，掌握最终驱逐权。',
+  final_hoh_decision:
+    '规则：终极 HOH 独自决定驱逐另外两人中的一位（信任更低/积怨更深的那位出局），出局者进入陪审团；留下的另一位与终极 HOH 一起进入最终二人陪审团投票。',
   final_jury_vote: '规则：只剩最后 2 人时，陪审团成员会根据信任、仇恨与历史恩怨对两位决赛者投票，得票多者获胜。',
 };
 
@@ -59,7 +72,7 @@ function getNextAction(season: Season): NextAction | null {
       return { label: '第 2 天 · 进行提名仪式', run: nominate };
     case 'freeroam':
       return lastWeek.currentDay === 3
-        ? { label: '第 3 天 · 自由活动日（推进到保卫战）', run: runFreeroamDay }
+        ? { label: '第 3 天 · 自由活动日', run: runFreeroamDay }
         : { label: '第 6 天 · 自由活动日（推进到第 7 天）', run: runFreeroamDay };
     case 'safety_competition':
       return { label: '第 3 天 · 进行保卫战（决定本周贫民）', run: runSafetyCompetition };
@@ -72,6 +85,22 @@ function getNextAction(season: Season): NextAction | null {
         label: '第 7 天 · 淘汰会议',
         run: (s, rng) => {
           let next = vote(s, rng);
+          next = evict(next);
+          next = updateJury(next);
+          return next;
+        },
+      };
+    case 'final_hoh_part1':
+      return { label: '第 1 天 · 终极 HOH 第一轮（3 人同场）', run: runFinalHohPart1 };
+    case 'final_hoh_part2':
+      return { label: '第 2 天 · 终极 HOH 第二轮（两位输家对战）', run: runFinalHohPart2 };
+    case 'final_hoh_part3':
+      return { label: '第 3 天 · 终极 HOH 第三轮（决出终极 HOH）', run: runFinalHohPart3 };
+    case 'final_hoh_decision':
+      return {
+        label: '第 4 天 · 终极 HOH 决定驱逐',
+        run: (s, rng) => {
+          let next = runFinalHohDecision(s, rng);
           next = evict(next);
           next = updateJury(next);
           return next;
@@ -106,6 +135,14 @@ export function WeekPage() {
       }
       return lines;
     }
+    if (lastWeek.phase.startsWith('final_hoh') || lastWeek.finalHohPart1WinnerId) {
+      lines.push('只剩最后 3 人，进入终极 HOH 三连赛');
+      if (lastWeek.finalHohPart1WinnerId) lines.push(`终极 HOH 第一轮获胜：${nameOfFn(lastWeek.finalHohPart1WinnerId)}（直接晋级第三轮）`);
+      if (lastWeek.finalHohPart2WinnerId) lines.push(`终极 HOH 第二轮获胜：${nameOfFn(lastWeek.finalHohPart2WinnerId)}（晋级第三轮）`);
+      if (lastWeek.hohId) lines.push(`终极 HOH 第三轮获胜，本季终极 HOH：${nameOfFn(lastWeek.hohId)}`);
+      if (lastWeek.evictedId) lines.push(`终极 HOH 决定驱逐：${nameOfFn(lastWeek.evictedId)}（进入陪审团）`);
+      return lines;
+    }
     if (lastWeek.hohId) lines.push(`${nameOfFn(lastWeek.hohId)} 当选本周 HOH`);
     if (lastWeek.nominees.length > 0) {
       lines.push(`提名席：${lastWeek.nominees.map(nameOfFn).join(' 和 ')}`);
@@ -136,7 +173,9 @@ export function WeekPage() {
     !lastWeek || lastWeek.phase === 'week_complete'
       ? isFinalTwo(season)
         ? 'final_jury_vote'
-        : 'hoh_competition'
+        : isFinalThree(season)
+          ? 'final_hoh_part1'
+          : 'hoh_competition'
       : lastWeek.phase;
   const explainer = PHASE_EXPLAINER[explainerPhase];
 
@@ -180,7 +219,13 @@ export function WeekPage() {
           disabled={advancing || !canAdvance}
           className="mb-4 min-h-11 w-full rounded-xl bg-brand-accent px-4 py-3 font-medium disabled:opacity-50"
         >
-          {advancing ? '推进中…' : isFinalTwo(season) && lastWeek?.phase !== 'final_jury_vote' ? '开始终局陪审团投票' : nextAction?.label ?? '—'}
+          {advancing
+            ? '推进中…'
+            : isFinalTwo(season) && lastWeek?.phase !== 'final_jury_vote'
+              ? '开始终局陪审团投票'
+              : isFinalThree(season) && (!lastWeek || lastWeek.phase === 'week_complete')
+                ? '开始终极 HOH 三连赛'
+                : (nextAction?.label ?? '—')}
         </button>
       )}
 
@@ -189,7 +234,8 @@ export function WeekPage() {
       )}
 
       <p className="mb-4 text-xs text-white/40">
-        每周节点：第1天 HOH竞赛 → 第2天 提名仪式 → 第3天 自由活动+保卫战 → 第4天 Veto竞赛 → 第5天 Veto仪式 → 第6天 自由活动 → 第7天 淘汰会议，逐个手动推进。
+        每周节点：第1天 HOH竞赛 → 第2天 提名仪式 → 第3天 自由活动（在住人数≥{HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS}时含保卫战）→ 第4天 Veto竞赛 →
+        第5天 Veto仪式 → 第6天 自由活动 → 第7天 淘汰会议，逐个手动推进。剩 3 人时改为终极 HOH 三连赛 + 驱逐决定，剩 2 人时进入陪审团终局投票。
       </p>
 
       {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
