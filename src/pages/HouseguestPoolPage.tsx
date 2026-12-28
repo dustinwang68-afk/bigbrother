@@ -11,6 +11,7 @@ import {
 import type { HouseguestProfile } from '../game/types';
 import { MAX_PERSONALITY_TAGS, PERSONALITY_TRAITS } from '../game/traits';
 import { generateRandomHouseguestDraft } from '../game/randomHouseguest';
+import { generateTennisHouseguestDrafts } from '../game/tennisHouseguests';
 
 type DraftProfile = Omit<HouseguestProfile, 'id' | 'createdAt' | 'updatedAt' | 'seasonHistory'>;
 
@@ -60,6 +61,7 @@ export function HouseguestPoolPage() {
   const [editingId, setEditingId] = useState<string | null>(null); // null = 未打开编辑；'new' = 新建
   const [draft, setDraft] = useState<DraftProfile>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
+  const [bulkImporting, setBulkImporting] = useState(false);
 
   async function reload() {
     setProfiles(await listHouseguestProfiles());
@@ -136,6 +138,34 @@ export function HouseguestPoolPage() {
     }
   }
 
+  async function handleImportTennisHouseguests() {
+    if (
+      !window.confirm(
+        '将生成 50 位原创 ATP 风格 + 50 位原创 WTA 风格网球主题房客（虚构姓名，不对应真实球员），头像留空，可以之后自己上传。确定导入这 100 位吗？'
+      )
+    ) {
+      return;
+    }
+    setBulkImporting(true);
+    try {
+      const existingNames = (profiles ?? []).map((p) => p.name);
+      const drafts = generateTennisHouseguestDrafts(existingNames);
+      const now = new Date().toISOString();
+      for (const draft of drafts) {
+        await putHouseguestProfile({
+          ...draft,
+          id: crypto.randomUUID(),
+          createdAt: now,
+          updatedAt: now,
+          seasonHistory: [],
+        });
+      }
+      await reload();
+    } finally {
+      setBulkImporting(false);
+    }
+  }
+
   async function handleDelete(id: string) {
     if (!window.confirm('确定删除这位房客的档案吗？已参加过的赛季内数据不受影响。')) return;
     await deleteHouseguestProfile(id);
@@ -154,6 +184,14 @@ export function HouseguestPoolPage() {
       <p className="mb-4 text-sm text-white/50">
         房客库里的档案可以反复用于不同赛季（全明星赛季），每次加入赛季时会复制一份独立快照。
       </p>
+
+      <button
+        onClick={handleImportTennisHouseguests}
+        disabled={bulkImporting}
+        className="mb-4 min-h-11 w-full rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/70 disabled:opacity-50"
+      >
+        {bulkImporting ? '生成中…（100 人需要几秒）' : '🎾 批量导入原创网球主题房客（ATP+WTA 各 50 位）'}
+      </button>
 
       {profiles === null && <LoadingSkeleton lines={3} />}
 
