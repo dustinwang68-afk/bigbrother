@@ -41,7 +41,7 @@ describe('nomination: 避开联盟、针对高威胁', () => {
     const threatB = hg('threatB', 85); // 联盟外、高威胁
     const neutral = hg('neutral', 30);
 
-    const alliances: Alliance[] = [{ id: 'a1', name: 'Core', isSecret: true, memberIds: [hoh.id, ally.id] }];
+    const alliances: Alliance[] = [{ id: 'a1', name: 'Core', isSecret: true, memberIds: [hoh.id, ally.id], founderId: hoh.id, formedWeek: 1, status: 'active', betrayals: [] }];
 
     const context: NominationContext = {
       hoh,
@@ -93,7 +93,7 @@ describe('veto: 反噬顾虑生效', () => {
     const nomineeA = hg('nomA', 50); // vetoHolder 的联盟成员，若救TA，替补可能选中 allyOfVh
     const nomineeB = hg('nomB', 50); // 与 vetoHolder 无关
 
-    const alliances: Alliance[] = [{ id: 'vhAlliance', name: 'VH Crew', isSecret: true, memberIds: [vetoHolder.id, nomineeA.id, allyOfVh.id] }];
+    const alliances: Alliance[] = [{ id: 'vhAlliance', name: 'VH Crew', isSecret: true, memberIds: [vetoHolder.id, nomineeA.id, allyOfVh.id], founderId: vetoHolder.id, formedWeek: 1, status: 'active', betrayals: [] }];
     // 让 HOH 对 allyOfVh 怀有强烈怨恨，使得"救 nomineeA 后替补选 allyOfVh"的预测更容易成立
     const relationships: Relationship[] = [rel(hoh.id, allyOfVh.id, 10, 90)];
 
@@ -127,7 +127,7 @@ describe('voting: 联盟一致投票（无背叛）', () => {
     const nomB = hg('nomB');
     const member1 = hg('m1');
     const member2 = hg('m2');
-    const alliances: Alliance[] = [{ id: 'all1', name: 'Squad', isSecret: false, memberIds: [member1.id, member2.id] }];
+    const alliances: Alliance[] = [{ id: 'all1', name: 'Squad', isSecret: false, memberIds: [member1.id, member2.id], founderId: member1.id, formedWeek: 1, status: 'active', betrayals: [] }];
     // 让联盟对 nomA 怨恨更高，协商目标应是 nomA
     const relationships: Relationship[] = [
       rel(member1.id, nomA.id, 50, 80),

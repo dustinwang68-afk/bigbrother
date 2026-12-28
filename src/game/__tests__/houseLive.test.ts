@@ -59,6 +59,19 @@ describe('houseLive: runHouseLiveTick', () => {
     expect(sawRelationshipChange).toBe(true);
   });
 
+  it('夜间大家都回到各自分配到的床位，不产生新动态/好感度变化', () => {
+    const a = makeHouseguest('a', { homeRoomId: 'f2_bed1', currentRoom: 'f3_gym' });
+    const b = makeHouseguest('b', { homeRoomId: 'f4_hoh', currentRoom: 'f1_kitchen' });
+    const positions = { a: 'f3_gym', b: 'f1_kitchen' };
+    const rng = createSeededRng('night-seed');
+
+    const result = runHouseLiveTick([a, b], positions, [], rng, true);
+    expect(result.positions.a).toBe('f2_bed1');
+    expect(result.positions.b).toBe('f4_hoh');
+    expect(result.newEntries).toHaveLength(0);
+    expect(result.relationships).toEqual([]);
+  });
+
   it('产出的动态条数不会超过单次 tick 的上限', () => {
     const houseguests = Array.from({ length: 20 }, (_, i) =>
       makeHouseguest(`hg${i}`, { currentRoom: i % 2 === 0 ? 'f1_living' : 'f1_study', social: 95 })

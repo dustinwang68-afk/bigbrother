@@ -5,7 +5,7 @@
 // ============================================================================
 
 import type { ActivityLogEntry, Houseguest, Relationship } from './types';
-import { HAVE_NOT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from './house';
+import { DEFAULT_ROOM_ID, HAVE_NOT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from './house';
 import {
   freeroamTrustBiasFromTraits,
   grudgeEscalationBonusFromTraits,
@@ -53,12 +53,18 @@ export interface HouseLiveTickResult {
 function nextPositions(
   activeHouseguests: Houseguest[],
   positions: Record<string, string>,
-  rng: RNG
+  rng: RNG,
+  isNight: boolean
 ): Record<string, string> {
   const next = { ...positions };
   for (const h of activeHouseguests) {
     if (h.isHaveNot) {
-      next[h.id] = HAVE_NOT_ROOM_ID;
+      next[h.id] = HAVE_NOT_ROOM_ID; // 贫民无论白天黑夜都固定住在贫民房
+      continue;
+    }
+    if (isNight) {
+      // 夜间大家各自回房睡觉：HOH 回 HOH 房，其他人回本周分配到的卧室
+      next[h.id] = h.homeRoomId ?? DEFAULT_ROOM_ID;
       continue;
     }
     if (rng.next() < WANDER_CHANCE) {
@@ -148,9 +154,15 @@ export function runHouseLiveTick(
   activeHouseguests: Houseguest[],
   positions: Record<string, string>,
   relationships: Relationship[],
-  rng: RNG
+  rng: RNG,
+  isNight = false
 ): HouseLiveTickResult {
-  const next = nextPositions(activeHouseguests, positions, rng);
+  const next = nextPositions(activeHouseguests, positions, rng, isNight);
+
+  // 夜间大家都在睡觉，不产生新的动态、也不触发好感度变化
+  if (isNight) {
+    return { positions: next, relationships, newEntries: [] };
+  }
 
   const byRoom = new Map<string, Houseguest[]>();
   for (const h of activeHouseguests) {

@@ -6,7 +6,7 @@ import {
   getCurrentWeekState,
   HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS,
 } from './types';
-import { HAVE_NOT_ROOM_ID } from './house';
+import { BEDROOM_ROOM_IDS, HAVE_NOT_ROOM_ID, HOH_ROOM_ID } from './house';
 import {
   freeroamTrustBiasFromTraits,
   grudgeEscalationBonusFromTraits,
@@ -18,6 +18,7 @@ import { trust, grudge, updateGrudge, updateTrust } from './relationships';
 import { pickNominees, scoreCandidateForNomination, type NominationContext } from './ai/nomination';
 import { decideVetoUsage, type VetoContext } from './ai/veto';
 import { decideAllVotes, applyMemoryUpdates, tallyVotes, type BatchVoteContext } from './ai/voting';
+import { evolveAlliances, recordAllianceBetrayal } from './alliances';
 import { tallyJuryVotes } from './ai/jury';
 import { recordEvent } from './ai/memory';
 
@@ -174,6 +175,20 @@ export function startWeek(season: Season): Season {
   };
 }
 
+/**
+ * 分配本周"床位"：HOH 固定住 HOH 房，其他在住房客随机分配到 2 楼的某间卧室
+ * （夜间大家会回到各自分配到的房间睡觉，白天仍然可以自由闲逛）
+ */
+function assignHomeRooms(season: Season, hohId: string, rng: RNG): Season {
+  const activeIds = new Set(getActiveHouseguests(season).map((h) => h.id));
+  const nextHouseguests = season.houseguests.map((h) => {
+    if (!activeIds.has(h.id)) return h;
+    if (h.id === hohId) return { ...h, homeRoomId: HOH_ROOM_ID };
+    return { ...h, homeRoomId: rng.pick(BEDROOM_ROOM_IDS) };
+  });
+  return { ...season, houseguests: nextHouseguests };
+}
+
 // ----------------------------------------------------------------------------
 // 2. runHohCompetition —— 占位竞赛策略：按 competitionSkill 加权随机
 // ----------------------------------------------------------------------------
@@ -183,8 +198,9 @@ export function runHohCompetition(season: Season, rng: RNG): Season {
 
   const active = getActiveHouseguests(season);
   const hohId = weightedRandomPick(rng, active, getCompetitionScore);
+  const seasonWithRooms = assignHomeRooms(season, hohId, rng);
 
-  return replaceCurrentWeek(applyDailyNeeds(season), { ...week, hohId, phase: 'nomination', currentDay: 1 });
+  return replaceCurrentWeek(applyDailyNeeds(seasonWithRooms), { ...week, hohId, phase: 'nomination', currentDay: 1 });
 }
 
 // ----------------------------------------------------------------------------
@@ -277,8 +293,11 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
     nextPhase = 'voting';
   }
 
+  // 好感度刚刚更新完，趁热推进一次联盟的自然演化（结成新联盟 / 吸纳新成员）
+  const seasonWithAlliances = evolveAlliances({ ...season, relationships: nextRelationships }, rng);
+
   return replaceCurrentWeek(
-    applyDailyNeeds({ ...season, relationships: nextRelationships }),
+    applyDailyNeeds(seasonWithAlliances),
     { ...week, currentDay: nextDay, phase: nextPhase }
   );
 }
@@ -467,6 +486,14 @@ export function vote(season: Season, rng: RNG): Season {
   let votes: Vote[] = result.votes;
   let nextMemories = applyMemoryUpdates(season.memories, result.memoryUpdates);
 
+  // 记录联盟背叛：谁投给了联盟本该保的人（会立刻伤害与盟友的信任，严重时联盟名存实亡）
+  let nextSeason = season;
+  for (const b of result.betrayals) {
+    const betrayerVote = votes.find((v) => v.voterId === b.betrayerId);
+    if (!betrayerVote) continue;
+    nextSeason = recordAllianceBetrayal(nextSeason, b.allianceId, b.betrayerId, betrayerVote.targetId);
+  }
+
   const tally = tallyVotes(votes);
   const countA = tally[nomineesHg[0].id] ?? 0;
   const countB = tally[nomineesHg[1].id] ?? 0;
@@ -500,7 +527,7 @@ export function vote(season: Season, rng: RNG): Season {
   }
 
   return replaceCurrentWeek(
-    applyDailyNeeds({ ...season, memories: nextMemories }),
+    applyDailyNeeds({ ...nextSeason, memories: nextMemories }),
     { ...week, votes, evictedId, phase: 'eviction' }
   );
 }
@@ -638,8 +665,9 @@ export function runFinalHohPart3(season: Season, rng: RNG): Season {
     getHouseguest(season, week.finalHohPart2WinnerId),
   ];
   const winnerId = weightedRandomPick(rng, finalists, getCompetitionScore);
+  const seasonWithRooms = assignHomeRooms(season, winnerId, rng);
 
-  return replaceCurrentWeek(applyDailyNeeds(season), {
+  return replaceCurrentWeek(applyDailyNeeds(seasonWithRooms), {
     ...week,
     hohId: winnerId, // 本周（终局）的终极 HOH
     phase: 'final_hoh_decision',

@@ -67,6 +67,9 @@ export const ROOMS: RoomDef[] = [
 
 export const HAVE_NOT_ROOM_ID = 'f1_havenot';
 export const DEFAULT_ROOM_ID = 'f1_living';
+export const HOH_ROOM_ID = 'f4_hoh';
+/** 2 楼可分配给普通房客当"床位"的卧室（不含走廊/浴室） */
+export const BEDROOM_ROOM_IDS = ['f2_bed1', 'f2_bed2', 'f2_bed3', 'f2_kids'];
 
 export function getRoom(id: string | undefined): RoomDef | undefined {
   return ROOMS.find((r) => r.id === id);

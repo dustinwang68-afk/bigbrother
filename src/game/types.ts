@@ -49,6 +49,9 @@ export interface Houseguest {
   evictedWeek: number | null;
   /** 当前所在房间 id（供房屋可视化使用，自由活动阶段会变化） */
   currentRoom?: string;
+  /** 本周分配到的"床位"房间：HOH 固定是 HOH 房，其他人随机分到 2 楼某间卧室；
+   * 夜间（休息时段）大家会回到这里睡觉，白天仍然可以自由闲逛 */
+  homeRoomId?: string;
   /** 心情 0-100，影响状态显示与（未来）决策倾向 */
   mood: number;
   /** 饱腹感 0-100，长期过低会持续拖累心情 */
@@ -80,11 +83,25 @@ export interface Relationship {
   grudgeScore: number; // 0-100
 }
 
+/** 联盟成员背叛联盟共识投票的记录（投给了联盟本该保的人） */
+export interface AllianceBetrayalRecord {
+  week: number;
+  betrayerId: string;
+  targetId: string; // 背叛者当周实际投票驱逐的那个人
+}
+
 export interface Alliance {
   id: string;
   name: string;
   isSecret: boolean;
   memberIds: string[];
+  /** 发起人（最早促成这个联盟的那位房客） */
+  founderId: string;
+  /** 联盟成立的周数 */
+  formedWeek: number;
+  /** active = 仍然存续；dissolved = 因背叛/信任崩盘已经名存实亡 */
+  status: 'active' | 'dissolved';
+  betrayals: AllianceBetrayalRecord[];
 }
 
 export interface Vote {

@@ -87,6 +87,27 @@ describe('weekFlow: 完整单周流程', () => {
   });
 });
 
+describe('weekFlow: 每周床位分配', () => {
+  it('HOH 固定分配到 HOH 房，其他在住房客随机分配到 2 楼卧室', () => {
+    for (let seedIndex = 0; seedIndex < 15; seedIndex++) {
+      const season = makeSeason(8);
+      const rng = createSeededRng(`bedroom-seed-${seedIndex}`);
+
+      let next = startWeek(season);
+      next = runHohCompetition(next, rng);
+
+      const week = next.weeks[0];
+      const hoh = next.houseguests.find((h) => h.id === week.hohId)!;
+      expect(hoh.homeRoomId).toBe('f4_hoh');
+
+      const others = next.houseguests.filter((h) => h.status === 'active' && h.id !== week.hohId);
+      for (const other of others) {
+        expect(['f2_bed1', 'f2_bed2', 'f2_bed3', 'f2_kids']).toContain(other.homeRoomId);
+      }
+    }
+  });
+});
+
 describe('weekFlow: HOH 不能提名自己', () => {
   it('在多个随机种子下，提名人永远不包含 hohId', () => {
     for (let seedIndex = 0; seedIndex < 20; seedIndex++) {

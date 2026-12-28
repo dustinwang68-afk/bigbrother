@@ -83,13 +83,18 @@ function SeasonNavTabs({ seasonId }: { seasonId: string }) {
     { to: `/seasons/${seasonId}/houseguests`, label: '房客' },
     { to: `/seasons/${seasonId}/house`, label: '房屋' },
     { to: `/seasons/${seasonId}/relationships`, label: '好感度' },
+    { to: `/seasons/${seasonId}/alliances`, label: '联盟' },
     { to: `/seasons/${seasonId}/week`, label: '本周' },
     { to: `/seasons/${seasonId}/jury`, label: 'Jury' },
   ];
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-md border-t border-white/10 bg-brand-light">
+    <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-md overflow-x-auto border-t border-white/10 bg-brand-light">
       {tabs.map((tab) => (
-        <Link key={tab.to} to={tab.to} className="flex min-h-11 flex-1 items-center justify-center text-sm text-white/80">
+        <Link
+          key={tab.to}
+          to={tab.to}
+          className="flex min-h-11 flex-1 shrink-0 basis-0 items-center justify-center whitespace-nowrap px-1 text-xs text-white/80"
+        >
           {tab.label}
         </Link>
       ))}

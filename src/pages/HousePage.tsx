@@ -26,6 +26,11 @@ function formatClock(totalMinutes: number) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+function isNight(totalMinutes: number) {
+  const h = Math.floor(totalMinutes / 60) % 24;
+  return h >= 23 || h < 7;
+}
+
 function formatRelativeTime(ts: number) {
   const diffMs = Date.now() - ts;
   const diffMin = Math.floor(diffMs / 60000);
@@ -53,6 +58,7 @@ export function HousePage() {
   const [positions, setPositions] = useState<Record<string, string>>({});
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>(() => season.activityLog ?? []);
 
+  const clockMinutesRef = useRef(9 * 60);
   const positionsRef = useRef<Record<string, string>>({});
   const relationshipsRef = useRef<Relationship[]>(season.relationships);
   const activityLogRef = useRef<ActivityLogEntry[]>(activityLog);
@@ -95,10 +101,11 @@ export function HousePage() {
     if (!playing) return;
     const intervalMs = BASE_MS_PER_TICK / speed;
     const timer = setInterval(() => {
-      setClockMinutes((m) => (m + TICK_MINUTES) % (24 * 60));
-
+      const nextMinutes = (clockMinutesRef.current + TICK_MINUTES) % (24 * 60);
+      clockMinutesRef.current = nextMinutes;
+      setClockMinutes(nextMinutes);
       const rng = createSeededRng(Math.random());
-      const result = runHouseLiveTick(activeHouseguests, positionsRef.current, relationshipsRef.current, rng);
+      const result = runHouseLiveTick(activeHouseguests, positionsRef.current, relationshipsRef.current, rng, isNight(nextMinutes));
 
       positionsRef.current = result.positions;
       relationshipsRef.current = result.relationships;
@@ -163,6 +170,7 @@ export function HousePage() {
             {playing ? '❚❚' : '▶'}
           </button>
           <span className="text-sm tabular-nums">{formatClock(clockMinutes)}</span>
+          {isNight(clockMinutes) && <span className="text-xs text-white/40">🌙 大家在睡觉</span>}
         </div>
         <div className="flex gap-1">
           {([0.5, 1, 2, 4] as Speed[]).map((s) => (
@@ -301,12 +309,14 @@ export function HousePage() {
         {activeHouseguests.map((h) => {
           const roomId = positions[h.id] ?? (h.isHaveNot ? HAVE_NOT_ROOM_ID : DEFAULT_ROOM_ID);
           const roomName = getRoom(roomId)?.name ?? '未知';
+          const homeRoomName = h.homeRoomId ? getRoom(h.homeRoomId)?.name : undefined;
           return (
             <div key={h.id} className="flex items-center justify-between rounded-lg bg-white/5 px-3 py-1.5 text-[11px]">
               <span className={h.isHaveNot ? 'text-rose-300' : 'text-white/80'}>
                 {h.name}
                 {week?.hohId === h.id && <span className="ml-1 text-amber-300">HOH</span>}
                 {h.isHaveNot && <span className="ml-1 text-rose-300">贫民</span>}
+                {homeRoomName && !h.isHaveNot && <span className="ml-1 text-white/30">床位：{homeRoomName}</span>}
               </span>
               <span className="text-white/40">
                 {roomName} · 心{h.mood} 饱{h.satiety}
