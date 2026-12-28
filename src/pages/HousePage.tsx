@@ -1,28 +1,62 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
-import { getCurrentWeekState, type Houseguest } from '../game/types';
-import { FLOORS, ROOMS, WANDERABLE_ROOM_IDS, HAVE_NOT_ROOM_ID, DEFAULT_ROOM_ID, getRoom } from '../game/house';
+import { getCurrentWeekState, type ActivityLogEntry, type Houseguest, type Relationship } from '../game/types';
+import { FLOORS, ROOMS, HAVE_NOT_ROOM_ID, DEFAULT_ROOM_ID, getRoom } from '../game/house';
+import { runHouseLiveTick } from '../game/houseLive';
+import { createSeededRng } from '../game/rng';
 
-type Speed = 1 | 2 | 4;
+type Speed = 0.5 | 1 | 2 | 4;
 
-// 1x 速度下，模拟时钟每走 1 小时对应的真实毫秒数
-const BASE_MS_PER_HOUR = 1400;
-// 每次时钟跳动时，非贫民房客有多大概率换一个房间（营造"自由闲逛"的感觉）
-const WANDER_CHANCE = 0.45;
+// 每个 tick 代表模拟时钟走多少分钟；1x 速度下一个 tick 对应的真实毫秒数
+// （刻意放慢：之前是"1 小时≈1 秒"，现在 1 小时 = 4 个 tick ≈ 9 秒，更容易看清每条动态）
+const TICK_MINUTES = 15;
+const BASE_MS_PER_TICK = 2200;
+const FLUSH_EVERY_N_TICKS = 8;
+const MAX_STORED_LOG_ENTRIES = 60;
+const MAX_SHOWN_LOG_ENTRIES = 30;
 
 function initials(name: string) {
   return name.slice(0, 1);
+}
+
+function formatClock(totalMinutes: number) {
+  const h = Math.floor(totalMinutes / 60) % 24;
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function formatRelativeTime(ts: number) {
+  const diffMs = Date.now() - ts;
+  const diffMin = Math.floor(diffMs / 60000);
+  if (diffMin <= 0) return '刚刚';
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHour = Math.floor(diffMin / 60);
+  return `${diffHour} 小时前`;
+}
+
+function nameOf(houseguests: Houseguest[], id: string) {
+  return houseguests.find((h) => h.id === id)?.name ?? id;
+}
+
+function avatarOf(houseguests: Houseguest[], id: string) {
+  return houseguests.find((h) => h.id === id)?.avatarDataUrl ?? null;
 }
 
 export function HousePage() {
   const { season, saveSeason } = useSeasonContext();
   const week = getCurrentWeekState(season);
   const [floor, setFloor] = useState(1);
-  const [hour, setHour] = useState(9);
+  const [clockMinutes, setClockMinutes] = useState(9 * 60);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<Speed>(1);
   const [positions, setPositions] = useState<Record<string, string>>({});
+  const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>(() => season.activityLog ?? []);
+
+  const positionsRef = useRef<Record<string, string>>({});
+  const relationshipsRef = useRef<Relationship[]>(season.relationships);
+  const activityLogRef = useRef<ActivityLogEntry[]>(activityLog);
+  const totalEntryCountRef = useRef(activityLog.length);
   const dirtyRef = useRef(false);
   const tickCountRef = useRef(0);
 
@@ -36,46 +70,51 @@ export function HousePage() {
         if (next[h.id]) continue;
         next[h.id] = h.isHaveNot ? HAVE_NOT_ROOM_ID : h.currentRoom ?? DEFAULT_ROOM_ID;
       }
+      positionsRef.current = next;
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeHouseguests.map((h) => h.id).join(',')]);
 
-  async function persistPositions(latest: Record<string, string>) {
+  async function persistAll() {
     if (!dirtyRef.current) return;
     dirtyRef.current = false;
+    const latestPositions = positionsRef.current;
     const nextHouseguests = season.houseguests.map((h) =>
-      latest[h.id] ? { ...h, currentRoom: latest[h.id] } : h
+      latestPositions[h.id] ? { ...h, currentRoom: latestPositions[h.id] } : h
     );
-    await saveSeason({ ...season, houseguests: nextHouseguests });
+    await saveSeason({
+      ...season,
+      houseguests: nextHouseguests,
+      relationships: relationshipsRef.current,
+      activityLog: activityLogRef.current,
+    });
   }
 
   useEffect(() => {
     if (!playing) return;
-    const intervalMs = BASE_MS_PER_HOUR / speed;
+    const intervalMs = BASE_MS_PER_TICK / speed;
     const timer = setInterval(() => {
-      setHour((h) => (h + 1) % 24);
-      setPositions((prev) => {
-        const next = { ...prev };
-        for (const h of activeHouseguests) {
-          if (h.isHaveNot) {
-            next[h.id] = HAVE_NOT_ROOM_ID; // 贫民本周固定住在贫民房，没有到处闲逛的自由
-            continue;
-          }
-          if (Math.random() < WANDER_CHANCE) {
-            const candidates = WANDERABLE_ROOM_IDS.filter((id) => id !== HAVE_NOT_ROOM_ID && id !== prev[h.id]);
-            next[h.id] = candidates[Math.floor(Math.random() * candidates.length)] ?? prev[h.id];
-          }
-        }
-        dirtyRef.current = true;
-        return next;
-      });
+      setClockMinutes((m) => (m + TICK_MINUTES) % (24 * 60));
+
+      const rng = createSeededRng(Math.random());
+      const result = runHouseLiveTick(activeHouseguests, positionsRef.current, relationshipsRef.current, rng);
+
+      positionsRef.current = result.positions;
+      relationshipsRef.current = result.relationships;
+      setPositions(result.positions);
+
+      if (result.newEntries.length > 0) {
+        totalEntryCountRef.current += result.newEntries.length;
+        const merged = [...result.newEntries, ...activityLogRef.current].slice(0, MAX_STORED_LOG_ENTRIES);
+        activityLogRef.current = merged;
+        setActivityLog(merged);
+      }
+
+      dirtyRef.current = true;
       tickCountRef.current += 1;
-      if (tickCountRef.current % 6 === 0) {
-        setPositions((p) => {
-          void persistPositions(p);
-          return p;
-        });
+      if (tickCountRef.current % FLUSH_EVERY_N_TICKS === 0) {
+        void persistAll();
       }
     }, intervalMs);
     return () => clearInterval(timer);
@@ -84,7 +123,7 @@ export function HousePage() {
 
   function togglePlaying() {
     setPlaying((p) => {
-      if (p) void persistPositions(positions); // 暂停时落盘，避免闲逛进度丢失
+      if (p) void persistAll(); // 暂停时落盘，避免闲逛进度/好感度变化丢失
       return !p;
     });
   }
@@ -111,7 +150,9 @@ export function HousePage() {
   return (
     <div className="px-4 py-6">
       <h1 className="mb-1 text-xl font-bold">老大哥房屋</h1>
-      <p className="mb-3 text-xs text-white/40">观察模式：没有固定任务的房客会在屋里自由闲逛</p>
+      <p className="mb-3 text-xs text-white/40">
+        观察模式：没有固定任务的房客会在屋里自由闲逛，偶遇时会聊天/产生摩擦，这些互动会真实影响彼此的好感度，并进而影响之后的提名/投票决策。
+      </p>
 
       <div className="mb-3 flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
         <div className="flex items-center gap-2">
@@ -121,10 +162,10 @@ export function HousePage() {
           >
             {playing ? '❚❚' : '▶'}
           </button>
-          <span className="text-sm tabular-nums">{String(hour).padStart(2, '0')}:00</span>
+          <span className="text-sm tabular-nums">{formatClock(clockMinutes)}</span>
         </div>
         <div className="flex gap-1">
-          {([1, 2, 4] as Speed[]).map((s) => (
+          {([0.5, 1, 2, 4] as Speed[]).map((s) => (
             <button
               key={s}
               onClick={() => setSpeed(s)}
@@ -202,7 +243,7 @@ export function HousePage() {
         ))}
       </div>
 
-      <div className="mb-2 flex items-center gap-3 px-1 text-[10px] text-white/40">
+      <div className="mb-2 mt-3 flex items-center gap-3 px-1 text-[10px] text-white/40">
         <span className="flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-green-500" /> 状态良好
         </span>
@@ -213,6 +254,49 @@ export function HousePage() {
           <span className="h-2 w-2 rounded-full bg-red-500" /> 心情/饱腹过低
         </span>
       </div>
+
+      <h2 className="mb-2 mt-4 flex items-center justify-between text-sm font-semibold text-white/70">
+        <span>动态时间线</span>
+        <span className="text-xs font-normal text-white/30">本局已产生 {totalEntryCountRef.current} 条</span>
+      </h2>
+      {activityLog.length === 0 ? (
+        <p className="mb-4 rounded-xl bg-white/5 px-3 py-3 text-center text-xs text-white/40">
+          暂时风平浪静，继续播放观察模式，房客们会慢慢产生互动
+        </p>
+      ) : (
+        <ul className="mb-4 flex max-h-[420px] flex-col gap-2 overflow-y-auto">
+          {activityLog.slice(0, MAX_SHOWN_LOG_ENTRIES).map((entry) => {
+            const names = entry.houseguestIds.map((id) => nameOf(season.houseguests, id)).join(' 和 ');
+            const primaryAvatar = avatarOf(season.houseguests, entry.houseguestIds[0]);
+            return (
+              <li key={entry.id} className="flex gap-2 rounded-lg bg-white/5 px-3 py-2">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-dark text-[10px] font-medium">
+                  {primaryAvatar ? (
+                    <img src={primaryAvatar} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    initials(names)
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs leading-snug text-white/85">
+                    <span className="font-medium">{names}</span> 在{entry.roomName}
+                    {entry.text}
+                    <span className="text-white/40">「{entry.sound}」</span>
+                    {typeof entry.trustDelta === 'number' && (
+                      <span className={entry.trustDelta > 0 ? 'ml-1 text-emerald-300' : entry.trustDelta < 0 ? 'ml-1 text-rose-300' : ''}>
+                        {entry.trustDelta > 0 ? `（好感 +${entry.trustDelta}）` : entry.trustDelta < 0 ? `（好感 ${entry.trustDelta}）` : ''}
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] italic text-white/40">“{entry.quote}”</p>
+                </div>
+                <span className="shrink-0 text-[10px] text-white/30">{formatRelativeTime(entry.ts)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
       <div className="flex flex-col gap-1.5">
         {activeHouseguests.map((h) => {
           const roomId = positions[h.id] ?? (h.isHaveNot ? HAVE_NOT_ROOM_ID : DEFAULT_ROOM_ID);

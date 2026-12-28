@@ -156,6 +156,19 @@ export interface WeekState {
   finalHohPart2WinnerId: string | null;
 }
 
+/** 房屋可视化·自由闲逛时生成的动态日志（独自行动或两人互动），仅用于展示，不参与赛季规则判定 */
+export interface ActivityLogEntry {
+  id: string;
+  ts: number; // Date.now()，用于显示"X 分钟前"
+  houseguestIds: string[]; // 1 人代表独自行动，2 人代表互动
+  roomName: string;
+  text: string; // 动作描述，如"刷锅洗碗"
+  sound: string; // 拟声词
+  quote: string; // 配文/内心 OS
+  /** 仅互动类日志才有：这次互动带来的好感度变化（可能为负，代表关系变差） */
+  trustDelta?: number;
+}
+
 export interface JuryVoteRecord {
   jurorId: string;
   votedForId: string;
@@ -185,6 +198,8 @@ export interface Season {
   winnerId: string | null;
   runnerUpId: string | null;
   updatedAt: string;
+  /** 房屋可视化的动态日志（可选字段，旧存档没有则视为空数组），只保留最近若干条 */
+  activityLog?: ActivityLogEntry[];
 }
 
 export function getActiveHouseguests(season: Season): Houseguest[] {

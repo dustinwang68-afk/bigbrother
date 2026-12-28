@@ -1,0 +1,186 @@
+// ============================================================================
+// 房屋可视化·"观察模式"每一跳（tick）的纯函数逻辑：
+// 房客闲逛换房间、同处一室时生成互动动态、互动会真实影响好感度（好感度继续影响
+// AI 决策，见 weekFlow.ts / ai/*.ts 里对 relationships 的读取）。
+// ============================================================================
+
+import type { ActivityLogEntry, Houseguest, Relationship } from './types';
+import { HAVE_NOT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from './house';
+import {
+  freeroamTrustBiasFromTraits,
+  grudgeEscalationBonusFromTraits,
+  hobbyGroupIndices,
+  shareHobby,
+} from './traits';
+import { grudge, updateGrudge, updateTrust } from './relationships';
+import type { RNG } from './rng';
+import {
+  CATEGORY_SOLO_ACTIVITIES,
+  ENCOUNTER_TENSE_ACTIVITIES,
+  ENCOUNTER_WARM_ACTIVITIES,
+  HOBBY_GROUP_ACTIVITIES,
+  getRoomCategory,
+  pickRandom,
+} from './activityFlavors';
+
+/** 每次换房间的概率 */
+export const WANDER_CHANCE = 0.3;
+/** 独自待在房间时，生成一条"动态"的概率 */
+const SOLO_ACTIVITY_CHANCE = 0.45;
+/** 两人同处一室时，生成一次互动的概率 */
+const ENCOUNTER_CHANCE = 0.55;
+/** 单次 tick 最多产出的动态条数（避免房客很多时刷屏） */
+const MAX_ENTRIES_PER_TICK = 3;
+
+/** 爱好关键词分组下标 → 更"对口"的房间类别（见 traits.ts 的 HOBBY_KEYWORD_GROUPS 顺序） */
+const HOBBY_INDEX_PREFERRED_CATEGORY: Record<number, string> = {
+  0: 'gym', // 健身
+  1: 'study', // 读书
+  2: 'games', // 下棋
+  3: 'kitchen', // 烹饪
+  4: 'garden', // 园艺
+  5: 'lounge', // 音乐
+  6: 'games', // 台球
+  7: 'lounge', // 社交
+};
+
+export interface HouseLiveTickResult {
+  positions: Record<string, string>;
+  relationships: Relationship[];
+  newEntries: ActivityLogEntry[];
+}
+
+function nextPositions(
+  activeHouseguests: Houseguest[],
+  positions: Record<string, string>,
+  rng: RNG
+): Record<string, string> {
+  const next = { ...positions };
+  for (const h of activeHouseguests) {
+    if (h.isHaveNot) {
+      next[h.id] = HAVE_NOT_ROOM_ID;
+      continue;
+    }
+    if (rng.next() < WANDER_CHANCE) {
+      const candidates = WANDERABLE_ROOM_IDS.filter((id) => id !== HAVE_NOT_ROOM_ID && id !== positions[h.id]);
+      if (candidates.length > 0) next[h.id] = rng.pick(candidates);
+    }
+  }
+  return next;
+}
+
+function soloActivityEntry(h: Houseguest, roomId: string, rng: RNG): ActivityLogEntry | null {
+  const room = getRoom(roomId);
+  if (!room) return null;
+  if (rng.next() >= SOLO_ACTIVITY_CHANCE) return null;
+
+  const category = getRoomCategory(room.name);
+  const matchedHobbyIndex = hobbyGroupIndices(h.hobbies).find((i) => HOBBY_INDEX_PREFERRED_CATEGORY[i] === category);
+  const pool =
+    matchedHobbyIndex !== undefined && HOBBY_GROUP_ACTIVITIES[matchedHobbyIndex]
+      ? HOBBY_GROUP_ACTIVITIES[matchedHobbyIndex]
+      : CATEGORY_SOLO_ACTIVITIES[category];
+  if (!pool || pool.length === 0) return null;
+
+  const template = pickRandom(pool);
+  return {
+    id: `${h.id}-${Date.now()}-${Math.floor(rng.next() * 1e6)}`,
+    ts: Date.now(),
+    houseguestIds: [h.id],
+    roomName: room.name,
+    text: template.verb,
+    sound: template.sound,
+    quote: pickRandom(template.quotes),
+  };
+}
+
+function encounterEntry(
+  a: Houseguest,
+  b: Houseguest,
+  roomId: string,
+  relationships: Relationship[],
+  rng: RNG
+): { entry: ActivityLogEntry; nextRelationships: Relationship[] } | null {
+  const room = getRoom(roomId);
+  if (!room) return null;
+  if (rng.next() >= ENCOUNTER_CHANCE) return null;
+
+  const socialBias = (a.social + b.social) / 200; // 0~1
+  const existingGrudge = grudge(relationships, a.id, b.id);
+  const traitBias = freeroamTrustBiasFromTraits(a.personalityTags) + freeroamTrustBiasFromTraits(b.personalityTags);
+  const hobbySharedBonus = shareHobby(a.hobbies, b.hobbies) ? 1.5 : 0;
+  // 幅度比"自由活动日"小很多：这个互动每天可能发生很多次，避免好感度一天内暴涨暴跌
+  const trustDelta = Math.round(0.5 + socialBias * 1.5 - existingGrudge / 60 + traitBias * 0.3 + hobbySharedBonus);
+
+  let nextRelationships = updateTrust(relationships, a.id, b.id, trustDelta);
+  let isTense = trustDelta <= 0;
+
+  if (existingGrudge > 30) {
+    const escalationChance = (0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags)) * 0.3;
+    if (rng.next() < escalationChance) {
+      nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 60));
+      isTense = true;
+    }
+  }
+
+  const pool = isTense ? ENCOUNTER_TENSE_ACTIVITIES : ENCOUNTER_WARM_ACTIVITIES;
+  const template = pickRandom(pool);
+
+  const entry: ActivityLogEntry = {
+    id: `${a.id}-${b.id}-${Date.now()}-${Math.floor(rng.next() * 1e6)}`,
+    ts: Date.now(),
+    houseguestIds: [a.id, b.id],
+    roomName: room.name,
+    text: template.verb,
+    sound: template.sound,
+    quote: pickRandom(template.quotes),
+    trustDelta,
+  };
+
+  return { entry, nextRelationships };
+}
+
+/**
+ * 推进一个 tick：房客按概率换房间，然后根据各房间的在室情况生成动态
+ * （独自行动 / 两人互动，互动会更新好感度），并把条数限制在 MAX_ENTRIES_PER_TICK 以内。
+ */
+export function runHouseLiveTick(
+  activeHouseguests: Houseguest[],
+  positions: Record<string, string>,
+  relationships: Relationship[],
+  rng: RNG
+): HouseLiveTickResult {
+  const next = nextPositions(activeHouseguests, positions, rng);
+
+  const byRoom = new Map<string, Houseguest[]>();
+  for (const h of activeHouseguests) {
+    const roomId = next[h.id];
+    if (!roomId) continue;
+    byRoom.set(roomId, [...(byRoom.get(roomId) ?? []), h]);
+  }
+
+  let nextRelationships = relationships;
+  const candidates: ActivityLogEntry[] = [];
+
+  for (const [roomId, occupants] of byRoom) {
+    if (occupants.length === 1) {
+      const entry = soloActivityEntry(occupants[0], roomId, rng);
+      if (entry) candidates.push(entry);
+    } else if (occupants.length >= 2) {
+      // 每个房间每个 tick 最多生成 1 次互动（人多的房间不会一次性刷出一堆）
+      const [a, b] = rng.pickMany(occupants, 2);
+      const result = encounterEntry(a, b, roomId, nextRelationships, rng);
+      if (result) {
+        nextRelationships = result.nextRelationships;
+        candidates.push(result.entry);
+      }
+    }
+  }
+
+  let newEntries = candidates;
+  if (newEntries.length > MAX_ENTRIES_PER_TICK) {
+    newEntries = rng.pickMany(candidates, MAX_ENTRIES_PER_TICK);
+  }
+
+  return { positions: next, relationships: nextRelationships, newEntries };
+}

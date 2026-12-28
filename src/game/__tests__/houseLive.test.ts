@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import type { Houseguest } from '../types';
+import { createSeededRng } from '../rng';
+import { runHouseLiveTick } from '../houseLive';
+import { DEFAULT_ROOM_ID, HAVE_NOT_ROOM_ID } from '../house';
+
+function makeHouseguest(id: string, overrides: Partial<Houseguest> = {}): Houseguest {
+  return {
+    id,
+    poolProfileId: null,
+    name: id,
+    age: 25,
+    occupation: '待业',
+    personality: '待定',
+    personalityTags: [],
+    hobbies: '',
+    avatarDataUrl: null,
+    intelligence: 60,
+    physical: 60,
+    social: 60,
+    status: 'active',
+    evictedWeek: null,
+    currentRoom: DEFAULT_ROOM_ID,
+    mood: 70,
+    satiety: 70,
+    isHaveNot: false,
+    ...overrides,
+  };
+}
+
+describe('houseLive: runHouseLiveTick', () => {
+  it('贫民无论概率如何，始终待在贫民房', () => {
+    const haveNot = makeHouseguest('h1', { isHaveNot: true, currentRoom: DEFAULT_ROOM_ID });
+    const positions = { h1: DEFAULT_ROOM_ID };
+    const rng = createSeededRng('havenot-tick-seed');
+
+    const result = runHouseLiveTick([haveNot], positions, [], rng);
+    expect(result.positions.h1).toBe(HAVE_NOT_ROOM_ID);
+  });
+
+  it('两人同处一室时，可能产生互动日志并更新好感度（信任分变化）', () => {
+    const a = makeHouseguest('a', { social: 90, currentRoom: DEFAULT_ROOM_ID });
+    const b = makeHouseguest('b', { social: 90, currentRoom: DEFAULT_ROOM_ID });
+    const positions = { a: DEFAULT_ROOM_ID, b: DEFAULT_ROOM_ID };
+
+    let sawEncounter = false;
+    let sawRelationshipChange = false;
+    for (let seedIndex = 0; seedIndex < 30 && !(sawEncounter && sawRelationshipChange); seedIndex++) {
+      const rng = createSeededRng(`encounter-seed-${seedIndex}`);
+      const result = runHouseLiveTick([a, b], positions, [], rng);
+      const encounterEntries = result.newEntries.filter((e) => e.houseguestIds.length === 2);
+      if (encounterEntries.length > 0) {
+        sawEncounter = true;
+        if (result.relationships.length > 0) sawRelationshipChange = true;
+      }
+    }
+
+    expect(sawEncounter).toBe(true);
+    expect(sawRelationshipChange).toBe(true);
+  });
+
+  it('产出的动态条数不会超过单次 tick 的上限', () => {
+    const houseguests = Array.from({ length: 20 }, (_, i) =>
+      makeHouseguest(`hg${i}`, { currentRoom: i % 2 === 0 ? 'f1_living' : 'f1_study', social: 95 })
+    );
+    const positions: Record<string, string> = {};
+    for (const h of houseguests) positions[h.id] = h.currentRoom!;
+
+    const rng = createSeededRng('crowded-seed');
+    const result = runHouseLiveTick(houseguests, positions, [], rng);
+    expect(result.newEntries.length).toBeLessThanOrEqual(3);
+  });
+});
