@@ -327,8 +327,9 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
 }
 
 // ----------------------------------------------------------------------------
-// 3.6 runSafetyCompetition —— 第 3 天保卫战：综合实力分最低的若干人本周成为贫民
-// （住贫民房、没有食物/洗澡权利，心情与饱腹感每天衰减更快）
+// 3.6 runSafetyCompetition —— 第 3 天保卫战：纯靠运气随机抽若干人本周成为贫民
+// （住贫民房、没有食物/洗澡权利，心情与饱腹感每天衰减更快；
+// 现实里的贫民游戏往往是抽签/猜谜一类运气局，所以这里完全不看六维能力值）
 // ----------------------------------------------------------------------------
 export function runSafetyCompetition(season: Season, rng: RNG, numHaveNots = 2): Season {
   const week = requireCurrentWeek(season);
@@ -337,10 +338,8 @@ export function runSafetyCompetition(season: Season, rng: RNG, numHaveNots = 2):
   const active = getActiveHouseguests(season);
   // HOH 本周安全，不参加保卫战，也不会成为贫民
   const candidates = active.filter((h) => h.id !== week.hohId);
-  const scored = candidates.map((h) => ({ id: h.id, score: getCompetitionScore(h) + rng.next() * 30 }));
-  scored.sort((a, b) => a.score - b.score);
   const loserCount = Math.min(numHaveNots, candidates.length);
-  const haveNotIds = scored.slice(0, loserCount).map((s) => s.id);
+  const haveNotIds = rng.pickMany(candidates, loserCount).map((h) => h.id);
   const haveNotSet = new Set(haveNotIds);
 
   const nextHouseguests = season.houseguests.map((h) =>

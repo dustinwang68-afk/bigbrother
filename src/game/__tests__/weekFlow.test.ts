@@ -331,6 +331,53 @@ describe('weekFlow: HOH 本周安全，不参加保卫战', () => {
   });
 });
 
+describe('weekFlow: 保卫战纯靠运气，不看六维能力值', () => {
+  it('六维分数极高的房客照样经常被抽成贫民，不会被能力值保护', () => {
+    const strongId = 'hg_strong';
+    const houseguests: Houseguest[] = [
+      makeHouseguest(strongId, 95),
+      ...Array.from({ length: 8 }, (_, i) => makeHouseguest(`hg_weak${i + 1}`, 20)),
+    ];
+    const season: Season = {
+      id: 'season-luck',
+      name: 'Luck Test',
+      status: 'setup',
+      currentWeek: 0,
+      juryStartWeek: 99,
+      houseguests,
+      relationships: [],
+      alliances: [],
+      weeks: [],
+      jury: [],
+      juryVotes: [],
+      memories: {},
+      winnerId: null,
+      runnerUpId: null,
+      updatedAt: new Date().toISOString(),
+    };
+
+    let strongBecameHaveNotCount = 0;
+    let trialsWhereStrongCouldCompete = 0;
+    const trials = 150;
+    for (let i = 0; i < trials; i++) {
+      const rng = createSeededRng(`luck-seed-${i}`);
+      let next = startWeek(season);
+      next = runHohCompetition(next, rng);
+      if (next.weeks[0].hohId === strongId) continue; // HOH 本周安全，没有被抽中的机会，不计入统计
+      trialsWhereStrongCouldCompete++;
+      next = nominate(next, rng);
+      next = runFreeroamDay(next, rng);
+      next = runSafetyCompetition(next, rng, 2);
+      if (next.weeks[0].haveNotIds.includes(strongId)) strongBecameHaveNotCount++;
+    }
+
+    // 旧版"综合实力分最低者"的算法下，95 分 vs 20 分的差距大到几乎不可能被随机扰动追平，
+    // 这里六维分数全部拉满的人照样应该会被抽中若干次，证明保卫战已经改成纯随机
+    expect(trialsWhereStrongCouldCompete).toBeGreaterThan(0);
+    expect(strongBecameHaveNotCount).toBeGreaterThan(0);
+  });
+});
+
 describe('weekFlow: Veto 替补提名人规则', () => {
   it('替补提名人不会是 HOH、原提名人或 Veto 得主自己，且会记录被救下的人', () => {
     for (let seedIndex = 0; seedIndex < 15; seedIndex++) {

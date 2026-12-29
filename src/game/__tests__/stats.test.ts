@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Houseguest } from '../types';
-import { getCompetitionScore, getPerceivedThreat, migrateHouseguest } from '../types';
+import { computeDefaultJuryStartWeek, getCompetitionScore, getPerceivedThreat, migrateHouseguest } from '../types';
 
 function makeHouseguest(overrides: Partial<Houseguest> = {}): Houseguest {
   return {
@@ -92,5 +92,16 @@ describe('六维能力值：旧存档迁移', () => {
   it('已经是新格式的数据，迁移是幂等的（不会被重新改写）', () => {
     const h = makeHouseguest({ physical: 10, socialIntelligence: 20, strategy: 30, threatManagement: 40, adaptability: 60, narrativeAwareness: 80 });
     expect(migrateHouseguest(h)).toEqual(h);
+  });
+});
+
+describe('computeDefaultJuryStartWeek：根据总人数推出一个让陪审团规模贴近经典比例的开始周数', () => {
+  it('16 人参赛时，陪审团开始周数应该是第 8 周（对应 7 人陪审团）', () => {
+    expect(computeDefaultJuryStartWeek(16)).toBe(8);
+  });
+
+  it('人数更少时，陪审团开始周数也相应提前，且不会低于第 1 周', () => {
+    expect(computeDefaultJuryStartWeek(9)).toBe(1);
+    expect(computeDefaultJuryStartWeek(6)).toBe(1);
   });
 });

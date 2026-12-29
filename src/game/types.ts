@@ -293,6 +293,16 @@ export function getActiveHouseguests(season: Season): Houseguest[] {
   return season.houseguests.filter((h) => h.status === 'active');
 }
 
+/**
+ * 根据总人数算出一个合理的默认陪审团开始周数，让陪审团人数大致贴近经典《老大哥》
+ * 常见规模（例如 16 人参赛 → 7 人陪审团）：
+ * 整季会淘汰 (总人数 - 2) 人（决赛留 2 人），目标陪审团人数固定按 "总人数 - 9" 算
+ * （也就是说陪审团之前淘汰人数固定是总人数-9，多出来的淘汰名额都算在陪审团名单里）。
+ */
+export function computeDefaultJuryStartWeek(houseguestCount: number): number {
+  return Math.max(1, houseguestCount - 8);
+}
+
 export function getCurrentWeekState(season: Season): WeekState | undefined {
   return season.weeks.find((w) => w.week === season.currentWeek);
 }

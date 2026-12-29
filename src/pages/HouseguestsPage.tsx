@@ -29,6 +29,19 @@ export function HouseguestsPage() {
     );
   }
 
+  // 出局的房客（已被驱逐/陪审团/亚军……）统一排到清单最下面，在住房客保持在前面；
+  // 出局区内部按淘汰周数从新到旧排（最近出局的排在出局区最前面），没有淘汰周数的
+  // （比如冠军/亚军，这俩走的是终局投票，不经过常规驱逐）排在出局区最后
+  const sortedHouseguests = [...season.houseguests].sort((a, b) => {
+    const aOut = a.status === 'active' ? 0 : 1;
+    const bOut = b.status === 'active' ? 0 : 1;
+    if (aOut !== bOut) return aOut - bOut;
+    if (aOut === 0) return 0; // 在住房客保持原始顺序
+    const aWeek = a.evictedWeek ?? -Infinity;
+    const bWeek = b.evictedWeek ?? -Infinity;
+    return bWeek - aWeek;
+  });
+
   const pairs: { a: string; b: string }[] = [];
   for (let i = 0; i < season.houseguests.length; i++) {
     for (let j = i + 1; j < season.houseguests.length; j++) {
@@ -41,7 +54,7 @@ export function HouseguestsPage() {
     <div className="px-4 py-6">
       <h1 className="mb-4 text-xl font-bold">房客名单</h1>
       <div className="mb-6 flex flex-col gap-2">
-        {season.houseguests.map((h) => (
+        {sortedHouseguests.map((h) => (
           <div key={h.id} className="flex items-center gap-3 rounded-xl bg-white/5 px-4 py-3">
             <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-white/10">
               {h.avatarDataUrl && <img src={h.avatarDataUrl} alt={h.name} className="h-full w-full object-cover" />}

@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
-import { getActiveHouseguests, getCurrentWeekState, INITIAL_MOOD, INITIAL_SATIETY } from '../game/types';
+import {
+  computeDefaultJuryStartWeek,
+  getActiveHouseguests,
+  getCurrentWeekState,
+  INITIAL_MOOD,
+  INITIAL_SATIETY,
+} from '../game/types';
 import type { Houseguest, HouseguestProfile } from '../game/types';
 import { listHouseguestProfiles, putHouseguestProfile } from '../lib/db/indexedDb';
 import { DEFAULT_ROOM_ID } from '../game/house';
@@ -96,9 +102,16 @@ export function SeasonPage() {
     setSaving(true);
     try {
       const newHouseguests = chosen.map(profileToSeasonSnapshot);
+      const totalCount = season.houseguests.length + newHouseguests.length;
+      // 赛季还没正式开始（currentWeek 为 0）之前，陪审团开始周数跟着最终参赛人数走，
+      // 让陪审团规模贴近经典《老大哥》比例（比如 16 人参赛 → 7 人陪审团）；
+      // 赛季已经在进行中再加人（比如全明星返场）则不改动，避免打乱已经定好的规则
+      const nextJuryStartWeek =
+        season.currentWeek === 0 ? computeDefaultJuryStartWeek(totalCount) : season.juryStartWeek;
       await saveSeason({
         ...season,
         houseguests: [...season.houseguests, ...newHouseguests],
+        juryStartWeek: nextJuryStartWeek,
         status: season.houseguests.length === 0 ? 'in_progress' : season.status,
       });
       // 回写房客库：记录这些档案参加过本赛季
