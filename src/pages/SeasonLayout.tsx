@@ -85,6 +85,7 @@ function SeasonNavTabs({ seasonId }: { seasonId: string }) {
     { to: `/seasons/${seasonId}/relationships`, label: '好感度' },
     { to: `/seasons/${seasonId}/alliances`, label: '联盟' },
     { to: `/seasons/${seasonId}/week`, label: '本周' },
+    { to: `/seasons/${seasonId}/history`, label: '历史' },
     { to: `/seasons/${seasonId}/jury`, label: 'Jury' },
   ];
   return (

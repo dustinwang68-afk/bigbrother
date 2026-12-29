@@ -9,6 +9,7 @@ import { SeasonPage } from './pages/SeasonPage';
 import { HouseguestsPage } from './pages/HouseguestsPage';
 import { HouseguestPoolPage } from './pages/HouseguestPoolPage';
 import { WeekPage } from './pages/WeekPage';
+import { HistoryPage } from './pages/HistoryPage';
 import { JuryPage } from './pages/JuryPage';
 import { HousePage } from './pages/HousePage';
 import { RelationshipsPage } from './pages/RelationshipsPage';
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="relationships" element={<RelationshipsPage />} />
           <Route path="alliances" element={<AlliancesPage />} />
           <Route path="week" element={<WeekPage />} />
+          <Route path="history" element={<HistoryPage />} />
           <Route path="jury" element={<JuryPage />} />
         </Route>
       </Routes>
