@@ -264,7 +264,7 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
     for (let i = 0; i + 1 < shuffled.length; i += 2) {
       const a = shuffled[i];
       const b = shuffled[i + 1];
-      const socialBias = (a.social + b.social) / 200; // 0~1，社交力越高越容易升温
+      const socialBias = (a.socialIntelligence + b.socialIntelligence) / 200; // 0~1，社交智力越高越容易升温
       const existingGrudge = grudge(nextRelationships, a.id, b.id);
       // 性格（外向/内向）与共同爱好也会影响这次偶遇的升温幅度
       const traitBias = freeroamTrustBiasFromTraits(a.personalityTags) + freeroamTrustBiasFromTraits(b.personalityTags);
@@ -272,7 +272,12 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
       const trustDelta = Math.round(2 + socialBias * 6 - existingGrudge / 25 + traitBias + hobbyBonus);
       nextRelationships = updateTrust(nextRelationships, a.id, b.id, trustDelta);
       if (existingGrudge > 30) {
-        const escalationChance = 0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags);
+        // 适应力/韧性越强，越不容易被一次摩擦激化成更深的仇怨
+        const adaptabilityDamping = (a.adaptability + b.adaptability) / 300;
+        const escalationChance = Math.max(
+          0,
+          0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags) - adaptabilityDamping
+        );
         if (rng.next() < escalationChance) {
           nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 50));
         }

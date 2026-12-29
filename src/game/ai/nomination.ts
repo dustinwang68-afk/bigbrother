@@ -1,6 +1,6 @@
 import type { Alliance, Houseguest, MemoryEventRecord, WeekState } from '../types';
 import type { Relationship } from '../types';
-import { getCompetitionScore } from '../types';
+import { getPerceivedThreat } from '../types';
 import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { computeBloodOnHandsBreakdown, getBetrayalCount } from './memory';
@@ -43,7 +43,7 @@ export function scoreCandidateForNomination(context: NominationContext, candidat
   // "强势"性格的 HOH 提名时更看重候选人的实际竞赛实力（见 traits.ts）
   const threatWeight = w.threatWeight * nominationThreatWeightMultiplier(context.hoh.personalityTags);
 
-  const threatFactor = getCompetitionScore(candidate) / 100;
+  const threatFactor = getPerceivedThreat(candidate) / 100;
   const allianceOppositionFactor = shareAlliance(context.hoh.id, candidate.id, context.alliances) ? 0 : 1;
   const distrustFactor = (100 - trust(context.relationships, context.hoh.id, candidate.id)) / 100;
   const grudgeFactor = grudge(context.relationships, context.hoh.id, candidate.id) / 100;

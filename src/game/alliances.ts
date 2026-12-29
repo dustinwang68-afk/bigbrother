@@ -61,7 +61,7 @@ export function evolveAlliances(season: Season, rng: RNG): Season {
       if (mutualTrust < ALLIANCE_FORM_TRUST_THRESHOLD) continue;
       if (rng.next() >= ALLIANCE_FORM_CHANCE) continue;
 
-      const founder = a.social >= b.social ? a : b;
+      const founder = a.socialIntelligence >= b.socialIntelligence ? a : b;
       const newAlliance: Alliance = {
         // 不用 crypto.randomUUID()：那样同一个随机种子跑两次会产生不同的联盟 id，
         // 破坏了整个游戏引擎"相同种子 = 相同结果"的可复现性约定

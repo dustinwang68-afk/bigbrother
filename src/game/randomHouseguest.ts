@@ -60,8 +60,11 @@ export function generateRandomHouseguestDraft(existingNames: string[] = []): Ran
     personalityTags: tags,
     hobbies,
     avatarDataUrl: null,
-    intelligence: randomStat(),
     physical: randomStat(),
-    social: randomStat(),
+    socialIntelligence: randomStat(),
+    strategy: randomStat(),
+    threatManagement: randomStat(),
+    adaptability: randomStat(),
+    narrativeAwareness: randomStat(),
   };
 }

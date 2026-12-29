@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { HouseguestProfile, Season } from '../../game/types';
+import { migrateHouseguestProfile, migrateSeason } from '../../game/types';
 
 export interface OutboxEntry {
   id: string; // outbox 自身主键（本地专用，不同步）
@@ -70,12 +71,14 @@ export function getDb(): Promise<IDBPDatabase<BBSimDB>> {
 // ---------------------------------------------------------------------------
 export async function listSeasons(): Promise<Season[]> {
   const db = await getDb();
-  return db.getAll('seasons');
+  const all = await db.getAll('seasons');
+  return all.map(migrateSeason);
 }
 
 export async function getSeason(id: string): Promise<Season | undefined> {
   const db = await getDb();
-  return db.get('seasons', id);
+  const season = await db.get('seasons', id);
+  return season ? migrateSeason(season) : undefined;
 }
 
 export async function putSeason(season: Season): Promise<void> {
@@ -93,12 +96,14 @@ export async function deleteSeasonLocal(id: string): Promise<void> {
 // ---------------------------------------------------------------------------
 export async function listLocalSeasons(): Promise<Season[]> {
   const db = await getDb();
-  return db.getAll('local_seasons');
+  const all = await db.getAll('local_seasons');
+  return all.map(migrateSeason);
 }
 
 export async function getLocalSeason(id: string): Promise<Season | undefined> {
   const db = await getDb();
-  return db.get('local_seasons', id);
+  const season = await db.get('local_seasons', id);
+  return season ? migrateSeason(season) : undefined;
 }
 
 export async function putLocalSeason(season: Season): Promise<void> {
@@ -146,12 +151,13 @@ export async function countOutbox(): Promise<{ pending: number; failed: number }
 export async function listHouseguestProfiles(): Promise<HouseguestProfile[]> {
   const db = await getDb();
   const all = await db.getAll('houseguest_pool');
-  return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return all.map(migrateHouseguestProfile).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function getHouseguestProfile(id: string): Promise<HouseguestProfile | undefined> {
   const db = await getDb();
-  return db.get('houseguest_pool', id);
+  const profile = await db.get('houseguest_pool', id);
+  return profile ? migrateHouseguestProfile(profile) : undefined;
 }
 
 export async function putHouseguestProfile(profile: HouseguestProfile): Promise<void> {

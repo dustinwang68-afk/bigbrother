@@ -22,9 +22,13 @@ export interface HouseguestProfile {
   personalityTags: string[];
   hobbies: string; // 爱好（自由文本，关键词匹配会影响自由活动日好感度与心情，见 traits.ts）
   avatarDataUrl: string | null; // 圆形裁剪后的头像，base64 data URL
-  intelligence: number; // 智力 0-100
-  physical: number; // 体力 0-100
-  social: number; // 社交力 0-100
+  /** 六维能力值（0-100），对应《老大哥》所需的六种核心素质 */
+  physical: number; // 体能/竞赛能力
+  socialIntelligence: number; // 社交智力：读人、共情、信息管理
+  strategy: number; // 策略思维：规划路径、结盟/背叛的判断
+  threatManagement: number; // 威胁管理与自我调节：让自己显得没那么有威胁
+  adaptability: number; // 适应力与韧性：应对突发赛制/被孤立后的恢复力
+  narrativeAwareness: number; // 叙事意识与人设感知：能否让陪审团"共情"自己的游戏线
   createdAt: string;
   updatedAt: string;
   /** 历史参赛记录：参加过的赛季 id 列表，用于全明星赛季筛选/展示 */
@@ -42,9 +46,13 @@ export interface Houseguest {
   personalityTags: string[];
   hobbies: string;
   avatarDataUrl: string | null;
-  intelligence: number; // 0-100
-  physical: number; // 0-100
-  social: number; // 0-100
+  /** 六维能力值（0-100），含义同 HouseguestProfile */
+  physical: number;
+  socialIntelligence: number;
+  strategy: number;
+  threatManagement: number;
+  adaptability: number;
+  narrativeAwareness: number;
   status: HouseguestStatus;
   evictedWeek: number | null;
   /** 当前所在房间 id（供房屋可视化使用，自由活动阶段会变化） */
@@ -70,10 +78,23 @@ export function clampStat(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-/** 竞赛/受尊重程度所用的综合实力分：体力权重最高，其次智力，社交力略微加成；
+/** 竞赛/受尊重程度所用的综合实力分：体能权重最高，策略思维其次，
+ * 社交智力（读懂规则/搭档节奏）和适应力（应对突发赛制）各有一定加成；
  * "好胜"性格标签会再加一点分（见 traits.ts） */
 export function getCompetitionScore(h: Houseguest): number {
-  return h.physical * 0.5 + h.intelligence * 0.3 + h.social * 0.2 + competitionScoreTraitBonus(h.personalityTags);
+  return (
+    h.physical * 0.45 +
+    h.strategy * 0.25 +
+    h.socialIntelligence * 0.1 +
+    h.adaptability * 0.2 +
+    competitionScoreTraitBonus(h.personalityTags)
+  );
+}
+
+/** "看起来有多大威胁"：实力相近时，威胁管理/自我调节更强的人会刻意显得没那么张扬，
+ * 不容易被当成"必须优先除掉"的目标——HOH 提名和投票时用这个而不是纯实力分 */
+export function getPerceivedThreat(h: Houseguest): number {
+  return Math.max(0, getCompetitionScore(h) - h.threatManagement * 0.3);
 }
 
 export interface Relationship {
@@ -217,6 +238,51 @@ export interface Season {
   updatedAt: string;
   /** 房屋可视化的动态日志（可选字段，旧存档没有则视为空数组），只保留最近若干条 */
   activityLog?: ActivityLogEntry[];
+}
+
+/** 旧版本（三维能力值）留下来的字段名，只用于下面的兼容迁移 */
+interface LegacyStatFields {
+  intelligence?: number;
+  physical?: number;
+  social?: number;
+}
+
+/** 把旧版三维能力值（intelligence/physical/social）安全迁移成新的六维能力值：
+ * physical 保留原值；social→socialIntelligence；intelligence→strategy（原来在竞赛分里
+ * 扮演的角色最接近）；三个全新的维度（威胁管理/适应力/叙事意识）老数据里没有，给中性值 50。
+ * 从 IndexedDB 读出来的旧存档可能完全没有新字段，所以即使类型上标了必填，这里也按运行时实际值处理。 */
+function migrateStats<T extends LegacyStatFields>(
+  raw: T
+): T & {
+  physical: number;
+  socialIntelligence: number;
+  strategy: number;
+  threatManagement: number;
+  adaptability: number;
+  narrativeAwareness: number;
+} {
+  const r = raw as T & Partial<Record<'socialIntelligence' | 'strategy' | 'threatManagement' | 'adaptability' | 'narrativeAwareness', number>>;
+  return {
+    ...raw,
+    physical: r.physical ?? 50,
+    socialIntelligence: r.socialIntelligence ?? r.social ?? 50,
+    strategy: r.strategy ?? r.intelligence ?? 50,
+    threatManagement: r.threatManagement ?? 50,
+    adaptability: r.adaptability ?? 50,
+    narrativeAwareness: r.narrativeAwareness ?? 50,
+  };
+}
+
+export function migrateHouseguestProfile(profile: HouseguestProfile): HouseguestProfile {
+  return migrateStats(profile);
+}
+
+export function migrateHouseguest(houseguest: Houseguest): Houseguest {
+  return migrateStats(houseguest);
+}
+
+export function migrateSeason(season: Season): Season {
+  return { ...season, houseguests: season.houseguests.map(migrateHouseguest) };
 }
 
 export function getActiveHouseguests(season: Season): Houseguest[] {

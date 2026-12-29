@@ -1,5 +1,5 @@
 import type { Alliance, Houseguest, MemoryEventRecord, Relationship, Vote } from '../types';
-import { getCompetitionScore } from '../types';
+import { getPerceivedThreat } from '../types';
 import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { shareAlliance } from './nomination';
@@ -81,7 +81,7 @@ function scoreCandidateForVote(
   const alignmentFactor = consensusTargetId === candidate.id ? 1 : 0;
   const distrustFactor = (100 - trust(context.relationships, context.voter.id, candidate.id)) / 100;
   const grudgeFactor = grudge(context.relationships, context.voter.id, candidate.id) / 100;
-  const threatFactor = getCompetitionScore(candidate) / 100;
+  const threatFactor = getPerceivedThreat(candidate) / 100;
   const allyFactor = shareAlliance(context.voter.id, candidate.id, context.alliances) ? 1 : 0;
 
   return (
@@ -115,8 +115,8 @@ export function decideVote(
   }
 
   const grudgeTowardConsensusTarget = grudge(context.relationships, context.voter.id, consensus.targetId) / 100;
-  // 社交力越高，越看重联盟关系网，背叛联盟共识的概率相应降低（最多降低 40%）
-  const socialLoyaltyFactor = 1 - (context.voter.social / 100) * 0.4;
+  // 社交智力越高，越看重联盟关系网，背叛联盟共识的概率相应降低（最多降低 40%）
+  const socialLoyaltyFactor = 1 - (context.voter.socialIntelligence / 100) * 0.4;
   // 性格标签：谨慎/忠诚降低背叛概率，善变/情绪化提高（见 traits.ts）
   const traitFactor = betrayalMultiplierFromTraits(context.voter.personalityTags);
   const betrayalProbability =

@@ -57,7 +57,8 @@ export function HouseguestsPage() {
               </p>
               <p className="truncate text-xs text-white/50">{h.occupation || '职业未填写'}</p>
               <p className="mb-1 truncate text-xs text-white/40">
-                智{h.intelligence} 体{h.physical} 社{h.social}
+                体{h.physical} 社{h.socialIntelligence} 策{h.strategy} 威{h.threatManagement} 适{h.adaptability} 叙
+                {h.narrativeAwareness}
                 {h.personality ? ` · ${h.personality}` : ''}
               </p>
               {h.status === 'active' && (

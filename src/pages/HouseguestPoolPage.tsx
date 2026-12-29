@@ -34,9 +34,12 @@ const EMPTY_DRAFT: DraftProfile = {
   personalityTags: [],
   hobbies: '',
   avatarDataUrl: null,
-  intelligence: 50,
   physical: 50,
-  social: 50,
+  socialIntelligence: 50,
+  strategy: 50,
+  threatManagement: 50,
+  adaptability: 50,
+  narrativeAwareness: 50,
 };
 
 function StatSlider({
@@ -109,9 +112,12 @@ export function HouseguestPoolPage() {
       personalityTags: p.personalityTags ?? [],
       hobbies: p.hobbies,
       avatarDataUrl: p.avatarDataUrl,
-      intelligence: p.intelligence,
       physical: p.physical,
-      social: p.social,
+      socialIntelligence: p.socialIntelligence,
+      strategy: p.strategy,
+      threatManagement: p.threatManagement,
+      adaptability: p.adaptability,
+      narrativeAwareness: p.narrativeAwareness,
     });
     setEditingId(p.id);
   }
@@ -260,7 +266,8 @@ export function HouseguestPoolPage() {
                 </p>
                 <p className="truncate text-xs text-white/50">{p.occupation || '职业未填写'}</p>
                 <p className="text-xs text-white/40">
-                  智力{p.intelligence} 体力{p.physical} 社交{p.social} · 参赛 {p.seasonHistory.length} 季
+                  体{p.physical} 社{p.socialIntelligence} 策{p.strategy} 威{p.threatManagement} 适{p.adaptability} 叙
+                  {p.narrativeAwareness} · 参赛 {p.seasonHistory.length} 季
                 </p>
                 {p.personalityTags?.length > 0 && (
                   <p className="mt-1 flex flex-wrap gap-1">
@@ -372,9 +379,35 @@ export function HouseguestPoolPage() {
               placeholder="例如：健身、下厨、八卦"
             />
 
-            <StatSlider label="智力" value={draft.intelligence} onChange={(v) => setDraft((d) => ({ ...d, intelligence: v }))} />
-            <StatSlider label="体力" value={draft.physical} onChange={(v) => setDraft((d) => ({ ...d, physical: v }))} />
-            <StatSlider label="社交力" value={draft.social} onChange={(v) => setDraft((d) => ({ ...d, social: v }))} />
+            <p className="mb-2 text-xs text-white/40">
+              六维能力值：参考《老大哥》选手需要的六种核心素质，会真实影响竞赛胜率、提名/投票/陪审团决策
+            </p>
+            <StatSlider label="体能/竞赛能力" value={draft.physical} onChange={(v) => setDraft((d) => ({ ...d, physical: v }))} />
+            <StatSlider
+              label="社交智力（读人/共情/信息管理）"
+              value={draft.socialIntelligence}
+              onChange={(v) => setDraft((d) => ({ ...d, socialIntelligence: v }))}
+            />
+            <StatSlider
+              label="策略思维（规划/结盟判断）"
+              value={draft.strategy}
+              onChange={(v) => setDraft((d) => ({ ...d, strategy: v }))}
+            />
+            <StatSlider
+              label="威胁管理与自我调节（让自己显得没那么有威胁）"
+              value={draft.threatManagement}
+              onChange={(v) => setDraft((d) => ({ ...d, threatManagement: v }))}
+            />
+            <StatSlider
+              label="适应力与韧性（应对突发赛制/被孤立后恢复）"
+              value={draft.adaptability}
+              onChange={(v) => setDraft((d) => ({ ...d, adaptability: v }))}
+            />
+            <StatSlider
+              label="叙事意识与人设感知（陪审团是否共情你的游戏线）"
+              value={draft.narrativeAwareness}
+              onChange={(v) => setDraft((d) => ({ ...d, narrativeAwareness: v }))}
+            />
 
             <div className="mt-4 flex gap-3">
               <button

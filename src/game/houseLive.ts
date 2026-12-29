@@ -114,7 +114,7 @@ function encounterEntry(
   if (!room) return null;
   if (rng.next() >= ENCOUNTER_CHANCE) return null;
 
-  const socialBias = (a.social + b.social) / 200; // 0~1
+  const socialBias = (a.socialIntelligence + b.socialIntelligence) / 200; // 0~1
   const existingGrudge = grudge(relationships, a.id, b.id);
   const traitBias = freeroamTrustBiasFromTraits(a.personalityTags) + freeroamTrustBiasFromTraits(b.personalityTags);
   const hobbySharedBonus = shareHobby(a.hobbies, b.hobbies) ? 1.5 : 0;
@@ -125,7 +125,13 @@ function encounterEntry(
   let isTense = trustDelta <= 0;
 
   if (existingGrudge > 30) {
-    const escalationChance = (0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags)) * 0.3;
+    // 适应力/韧性越强，越不容易被一次摩擦激化成更深的仇怨
+    const adaptabilityDamping = (a.adaptability + b.adaptability) / 600;
+    const escalationChance = Math.max(
+      0,
+      (0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags)) * 0.3 -
+        adaptabilityDamping
+    );
     if (rng.next() < escalationChance) {
       nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 60));
       isTense = true;

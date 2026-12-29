@@ -9,13 +9,16 @@ export interface JuryWeights {
   grudgeWeight: number;
   bloodOnHandsWeight: number;
   respectWeight: number;
+  /** "你是一个什么样的玩家" 的叙事认同感——很多时候比单纯比赛战绩更打动陪审团 */
+  storyWeight: number;
 }
 
 export const DEFAULT_JURY_WEIGHTS: JuryWeights = {
   trustWeight: 0.4,
   grudgeWeight: 0.25,
-  bloodOnHandsWeight: 0.25,
+  bloodOnHandsWeight: 0.2,
   respectWeight: 0.1,
+  storyWeight: 0.15,
 };
 
 export function scoreFinalistForJuror(
@@ -33,12 +36,14 @@ export function scoreFinalistForJuror(
   const targetedThisJuror = didTargetDirectly(weeks, finalist.id, juror.id);
   const bloodFactor = Math.min(1, bloodBreakdown.weightedScore / 5) * (targetedThisJuror ? 1.5 : 1.0);
   const respectFactor = getCompetitionScore(finalist) / 100;
+  const storyFactor = finalist.narrativeAwareness / 100;
 
   return (
     w.trustWeight * trustFactor -
     w.grudgeWeight * grudgeFactor -
     w.bloodOnHandsWeight * bloodFactor +
-    w.respectWeight * respectFactor
+    w.respectWeight * respectFactor +
+    w.storyWeight * storyFactor
   );
 }
 
