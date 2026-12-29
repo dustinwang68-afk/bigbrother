@@ -394,6 +394,26 @@ describe('weekFlow: 在住人数低于 8 人时不再有保卫战/贫民', () =>
   });
 });
 
+describe('weekFlow: HOH 不能连续两周担任', () => {
+  it('在多个随机种子下，连续多周里没有人连任 HOH', () => {
+    for (let seedIndex = 0; seedIndex < 20; seedIndex++) {
+      let season = makeSeason(14, 20); // 人数多一些、jury 晚一些，保证能连续跑好几个常规周
+      const rng = createSeededRng(`consecutive-hoh-seed-${seedIndex}`);
+
+      let previousHohId: string | null = null;
+      for (let weekIndex = 0; weekIndex < 5; weekIndex++) {
+        season = runWeek(season, rng);
+        const week = season.weeks[season.weeks.length - 1];
+        if (week.phase !== 'week_complete' || !week.hohId) break; // 碰到终局赛制就停止
+        if (previousHohId) {
+          expect(week.hohId).not.toBe(previousHohId);
+        }
+        previousHohId = week.hohId;
+      }
+    }
+  });
+});
+
 describe('weekFlow: 剩 3 人触发终极 HOH 三连赛', () => {
   it('startWeek 在剩 3 人时进入 final_hoh_part1，而不是常规 HOH 竞赛或终局投票', () => {
     const season = makeSeason(3);

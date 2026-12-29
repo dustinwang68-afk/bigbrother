@@ -190,15 +190,27 @@ function assignHomeRooms(season: Season, hohId: string, rng: RNG): Season {
   return { ...season, houseguests: nextHouseguests };
 }
 
+/**
+ * 上一周的 HOH 不能连任：返回上一周（week.week - 1）的 hohId，没有上一周则返回 null。
+ * 终极 HOH（三轮赛）走的是单独的流程，不受这条规则影响。
+ */
+function getPreviousHohId(season: Season, week: WeekState): string | null {
+  return season.weeks.find((w) => w.week === week.week - 1)?.hohId ?? null;
+}
+
 // ----------------------------------------------------------------------------
-// 2. runHohCompetition —— 占位竞赛策略：按 competitionSkill 加权随机
+// 2. runHohCompetition —— 占位竞赛策略：按 competitionSkill 加权随机（上一任 HOH 不能连任）
 // ----------------------------------------------------------------------------
 export function runHohCompetition(season: Season, rng: RNG): Season {
   const week = requireCurrentWeek(season);
   assertPhase(week, 'hoh_competition');
 
   const active = getActiveHouseguests(season);
-  const hohId = weightedRandomPick(rng, active, getCompetitionScore);
+  const previousHohId = getPreviousHohId(season, week);
+  // 上一任 HOH 不能连任：排除后如果没人可选了（比如只剩 1-2 人的终局），则不做限制，避免卡死
+  const eligible = active.filter((h) => h.id !== previousHohId);
+  const candidates = eligible.length > 0 ? eligible : active;
+  const hohId = weightedRandomPick(rng, candidates, getCompetitionScore);
   const seasonWithRooms = assignHomeRooms(season, hohId, rng);
 
   return replaceCurrentWeek(applyDailyNeeds(seasonWithRooms), { ...week, hohId, phase: 'nomination', currentDay: 1 });
