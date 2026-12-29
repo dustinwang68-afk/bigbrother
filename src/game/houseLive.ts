@@ -67,8 +67,11 @@ function nextPositions(
       continue;
     }
     if (isNight) {
-      // 夜间大家各自回房睡觉：HOH 回 HOH 房，其他人回本周分配到的卧室
-      next[h.id] = h.homeRoomId ?? DEFAULT_ROOM_ID;
+      // 夜间大家各自回房睡觉：HOH 回 HOH 房，其他人回本周分配到的卧室；
+      // 如果还没分配到床位（比如本周 HOH 竞赛还没跑过），不要把人全部塞进同一个默认房间
+      // （那样每晚都会把一整屋子人重新"吸"回同一间客厅，白天也救不回来）——
+      // 退而求其次，留在当前房间，真的没有当前房间记录时才兜底用默认房间
+      next[h.id] = h.homeRoomId ?? positions[h.id] ?? DEFAULT_ROOM_ID;
       continue;
     }
     if (rng.next() < WANDER_CHANCE) {

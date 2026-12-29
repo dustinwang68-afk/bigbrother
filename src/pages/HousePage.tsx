@@ -86,6 +86,25 @@ export function HousePage() {
         if (next[h.id]) continue;
         next[h.id] = h.isHaveNot ? HAVE_NOT_ROOM_ID : h.currentRoom ?? pickScatterRoom();
       }
+
+      // 保险检查：如果非贫民房客里，绝大多数人都挤在同一个房间（典型是旧存档里
+      // 遗留下来的"大家都卡在客厅/一楼"问题——老数据里 currentRoom 早就被写死了，
+      // 单靠"没记录才打散"救不回来），直接把这些人重新打散到各个房间
+      const nonHaveNot = activeHouseguests.filter((h) => !h.isHaveNot);
+      if (nonHaveNot.length >= 3) {
+        const roomCounts = new Map<string, number>();
+        for (const h of nonHaveNot) {
+          const roomId = next[h.id];
+          if (roomId) roomCounts.set(roomId, (roomCounts.get(roomId) ?? 0) + 1);
+        }
+        const maxCount = Math.max(0, ...roomCounts.values());
+        if (maxCount / nonHaveNot.length >= 0.6) {
+          for (const h of nonHaveNot) {
+            next[h.id] = pickScatterRoom();
+          }
+        }
+      }
+
       positionsRef.current = next;
       return next;
     });

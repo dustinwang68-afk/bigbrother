@@ -75,6 +75,18 @@ describe('houseLive: runHouseLiveTick', () => {
     expect(result.relationships).toEqual([]);
   });
 
+  it('夜间如果还没分配到床位（homeRoomId 缺失），留在当前房间而不是被塞进默认房间', () => {
+    const a = makeHouseguest('a', { homeRoomId: undefined, currentRoom: 'f3_gym' });
+    const b = makeHouseguest('b', { homeRoomId: undefined, currentRoom: 'f4_terrace' });
+    const positions = { a: 'f3_gym', b: 'f4_terrace' };
+    const rng = createSeededRng('no-home-room-night-seed');
+
+    const result = runHouseLiveTick([a, b], positions, [], rng, true);
+    // 不应该被统一吸到 DEFAULT_ROOM_ID（f1_living）
+    expect(result.positions.a).toBe('f3_gym');
+    expect(result.positions.b).toBe('f4_terrace');
+  });
+
   it('产出的动态条数不会超过单次 tick 的上限（上限会随在住人数适当放宽）', () => {
     const houseguests = Array.from({ length: 20 }, (_, i) =>
       makeHouseguest(`hg${i}`, { currentRoom: i % 2 === 0 ? 'f1_living' : 'f1_study', socialIntelligence: 95 })
