@@ -10,6 +10,7 @@ import { BEDROOM_ROOM_IDS, HAVE_NOT_ROOM_ID, HOH_ROOM_ID } from './house';
 import {
   freeroamTrustBiasFromTraits,
   grudgeEscalationBonusFromTraits,
+  grudgeGainTraitMultiplier,
   hasRecognizedHobby,
   shareHobby,
 } from './traits';
@@ -279,7 +280,13 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
           0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags) - adaptabilityDamping
         );
         if (rng.next() < escalationChance) {
-          nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 50));
+          const grudgeGainMultiplier = grudgeGainTraitMultiplier(a.personalityTags) * grudgeGainTraitMultiplier(b.personalityTags);
+          nextRelationships = updateGrudge(
+            nextRelationships,
+            a.id,
+            b.id,
+            Math.round((1 + existingGrudge / 50) * grudgeGainMultiplier)
+          );
         }
       }
     }

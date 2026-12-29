@@ -9,6 +9,7 @@ import { DEFAULT_ROOM_ID, HAVE_NOT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from 
 import {
   freeroamTrustBiasFromTraits,
   grudgeEscalationBonusFromTraits,
+  grudgeGainTraitMultiplier,
   hobbyGroupIndices,
   shareHobby,
 } from './traits';
@@ -133,7 +134,13 @@ function encounterEntry(
         adaptabilityDamping
     );
     if (rng.next() < escalationChance) {
-      nextRelationships = updateGrudge(nextRelationships, a.id, b.id, Math.round(1 + existingGrudge / 60));
+      const grudgeGainMultiplier = grudgeGainTraitMultiplier(a.personalityTags) * grudgeGainTraitMultiplier(b.personalityTags);
+      nextRelationships = updateGrudge(
+        nextRelationships,
+        a.id,
+        b.id,
+        Math.round((1 + existingGrudge / 60) * grudgeGainMultiplier)
+      );
       isTense = true;
     }
   }

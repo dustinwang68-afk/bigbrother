@@ -4,7 +4,7 @@ import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { shareAlliance } from './nomination';
 import { recordEvent } from './memory';
-import { betrayalMultiplierFromTraits } from '../traits';
+import { allyProtectionTraitMultiplier, betrayalMultiplierFromTraits } from '../traits';
 
 export interface VotingWeights {
   allianceAlignmentWeight: number;
@@ -83,13 +83,15 @@ function scoreCandidateForVote(
   const grudgeFactor = grudge(context.relationships, context.voter.id, candidate.id) / 100;
   const threatFactor = getPerceivedThreat(candidate) / 100;
   const allyFactor = shareAlliance(context.voter.id, candidate.id, context.alliances) ? 1 : 0;
+  // "讲义气"的人对盟友的保护权重会再放大
+  const allyProtectionBoost = allyProtectionTraitMultiplier(context.voter.personalityTags);
 
   return (
     weights.allianceAlignmentWeight * alignmentFactor +
     weights.distrustWeight * distrustFactor +
     weights.grudgeWeight * grudgeFactor +
     weights.futureThreatWeight * threatFactor -
-    weights.allyProtectionWeight * allyFactor
+    weights.allyProtectionWeight * allyFactor * allyProtectionBoost
   );
 }
 

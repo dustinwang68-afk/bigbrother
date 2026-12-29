@@ -10,7 +10,15 @@ export type PersonalityTraitId =
   | 'emotional' // 情绪化
   | 'extroverted' // 外向 / 社牛
   | 'introverted' // 内向
-  | 'dominant'; // 强势
+  | 'dominant' // 强势
+  | 'calculating' // 精于算计
+  | 'flashy' // 张扬
+  | 'charming' // 讨喜
+  | 'funny' // 幽默
+  | 'ally_protective' // 讲义气
+  | 'lone_wolf' // 孤狼
+  | 'grudge_holder' // 记仇
+  | 'forgiving'; // 大度
 
 export interface PersonalityTraitDef {
   id: PersonalityTraitId;
@@ -28,9 +36,17 @@ export const PERSONALITY_TRAITS: PersonalityTraitDef[] = [
   { id: 'emotional', label: '情绪化', effect: '更容易背叛联盟共识，仇恨也更容易升级' },
   { id: 'extroverted', label: '外向 / 社牛', effect: '自由活动日更容易和人升温好感度' },
   { id: 'introverted', label: '内向', effect: '自由活动日好感度升温较慢' },
+  { id: 'calculating', label: '精于算计', effect: '实力相近时，看起来没那么有威胁，更不容易被提名/投票针对' },
+  { id: 'flashy', label: '张扬', effect: '更容易被当成头号威胁，但陪审团投票时人设更出彩' },
+  { id: 'charming', label: '讨喜', effect: '自由活动日好感度升温更快，陪审团眼中也更讨喜' },
+  { id: 'funny', label: '幽默', effect: '陪审团投票时人设/叙事更占优势' },
+  { id: 'ally_protective', label: '讲义气', effect: '投票时更不愿意对自己的盟友动手' },
+  { id: 'lone_wolf', label: '孤狼', effect: '更不容易和别人自然结成或被邀请加入联盟' },
+  { id: 'grudge_holder', label: '记仇', effect: '一旦产生摩擦，仇恨值会涨得更猛' },
+  { id: 'forgiving', label: '大度', effect: '就算有摩擦，仇恨值涨得也比较克制' },
 ];
 
-export const MAX_PERSONALITY_TAGS = 3;
+export const MAX_PERSONALITY_TAGS = 4;
 
 export function competitionScoreTraitBonus(tags: string[]): number {
   return tags.includes('competitive') ? 8 : 0;
@@ -62,6 +78,43 @@ export function grudgeEscalationBonusFromTraits(tags: string[]): number {
 /** 强势的 HOH 提名时更看重候选人的实际竞赛实力（威胁程度） */
 export function nominationThreatWeightMultiplier(tags: string[]): number {
   return tags.includes('dominant') ? 1.5 : 1;
+}
+
+/** "看起来有多大威胁"的性格修正：精于算计会藏得更深，张扬则相反，更容易被当成目标
+ * （正数降低威胁感知，负数提高；和 Houseguest.threatManagement 数值叠加使用） */
+export function threatPerceptionTraitAdjustment(tags: string[]): number {
+  let adjustment = 0;
+  if (tags.includes('calculating')) adjustment += 10;
+  if (tags.includes('flashy')) adjustment -= 10;
+  return adjustment;
+}
+
+/** 陪审团投票时的"叙事加成"：张扬/讨喜/幽默都会让陪审团更容易记住你的游戏线
+ * （和 Houseguest.narrativeAwareness/100 相加后再乘权重） */
+export function storyFactorTraitBonus(tags: string[]): number {
+  let bonus = 0;
+  if (tags.includes('flashy')) bonus += 0.08;
+  if (tags.includes('charming')) bonus += 0.05;
+  if (tags.includes('funny')) bonus += 0.08;
+  return bonus;
+}
+
+/** 讲义气：投票时对盟友的"保护权重"再放大一些 */
+export function allyProtectionTraitMultiplier(tags: string[]): number {
+  return tags.includes('ally_protective') ? 1.6 : 1;
+}
+
+/** 孤狼：自然结盟/被邀请入盟的概率大幅降低 */
+export function allianceFormTraitMultiplier(tags: string[]): number {
+  return tags.includes('lone_wolf') ? 0.35 : 1;
+}
+
+/** 记仇 / 大度：仇恨值每次升级实际增加的幅度倍率，可叠加（两个记仇的人冲突起来会特别狠） */
+export function grudgeGainTraitMultiplier(tags: string[]): number {
+  let multiplier = 1;
+  if (tags.includes('grudge_holder')) multiplier *= 1.5;
+  if (tags.includes('forgiving')) multiplier *= 0.6;
+  return multiplier;
 }
 
 // ----------------------------------------------------------------------------

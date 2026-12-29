@@ -2,7 +2,7 @@
 // 领域模型类型定义（纯类型，无逻辑）
 // ============================================================================
 
-import { competitionScoreTraitBonus } from './traits';
+import { competitionScoreTraitBonus, threatPerceptionTraitAdjustment } from './traits';
 
 export type HouseguestStatus = 'active' | 'evicted' | 'jury' | 'winner' | 'runner_up';
 
@@ -91,10 +91,14 @@ export function getCompetitionScore(h: Houseguest): number {
   );
 }
 
-/** "看起来有多大威胁"：实力相近时，威胁管理/自我调节更强的人会刻意显得没那么张扬，
- * 不容易被当成"必须优先除掉"的目标——HOH 提名和投票时用这个而不是纯实力分 */
+/** "看起来有多大威胁"：实力相近时，威胁管理/自我调节更强的人（以及"精于算计"的性格）
+ * 会刻意显得没那么张扬，不容易被当成"必须优先除掉"的目标；"张扬"则相反——
+ * HOH 提名和投票时用这个而不是纯实力分 */
 export function getPerceivedThreat(h: Houseguest): number {
-  return Math.max(0, getCompetitionScore(h) - h.threatManagement * 0.3);
+  return Math.max(
+    0,
+    getCompetitionScore(h) - h.threatManagement * 0.3 - threatPerceptionTraitAdjustment(h.personalityTags)
+  );
 }
 
 export interface Relationship {

@@ -7,6 +7,7 @@
 import type { Alliance, Houseguest, Season } from './types';
 import { getActiveHouseguests } from './types';
 import { trust, updateTrust } from './relationships';
+import { allianceFormTraitMultiplier } from './traits';
 import type { RNG } from './rng';
 
 /** 两人互相信任达到这个值以上，才有可能结成新联盟
@@ -59,7 +60,11 @@ export function evolveAlliances(season: Season, rng: RNG): Season {
       if (shareAnyActiveAlliance(a.id, b.id, alliances)) continue;
       const mutualTrust = Math.min(trust(season.relationships, a.id, b.id), trust(season.relationships, b.id, a.id));
       if (mutualTrust < ALLIANCE_FORM_TRUST_THRESHOLD) continue;
-      if (rng.next() >= ALLIANCE_FORM_CHANCE) continue;
+      // "孤狼"性格更不容易结盟：取两人里更"孤狼"的那个来打折扣
+      const formChance =
+        ALLIANCE_FORM_CHANCE *
+        Math.min(allianceFormTraitMultiplier(a.personalityTags), allianceFormTraitMultiplier(b.personalityTags));
+      if (rng.next() >= formChance) continue;
 
       const founder = a.socialIntelligence >= b.socialIntelligence ? a : b;
       const newAlliance: Alliance = {
@@ -87,7 +92,8 @@ export function evolveAlliances(season: Season, rng: RNG): Season {
         (memberId) => trust(season.relationships, outsider.id, memberId) >= ALLIANCE_JOIN_TRUST_THRESHOLD
       );
       if (!trustsEveryone) continue;
-      if (rng.next() >= ALLIANCE_JOIN_CHANCE) continue;
+      const joinChance = ALLIANCE_JOIN_CHANCE * allianceFormTraitMultiplier(outsider.personalityTags);
+      if (rng.next() >= joinChance) continue;
       return { ...alliance, memberIds: [...alliance.memberIds, outsider.id] };
     }
     return alliance;

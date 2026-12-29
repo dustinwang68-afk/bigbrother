@@ -3,6 +3,7 @@ import { getCompetitionScore } from '../types';
 import type { RNG } from '../rng';
 import { trust, grudge } from '../relationships';
 import { computeBloodOnHandsBreakdown, didTargetDirectly } from './memory';
+import { storyFactorTraitBonus } from '../traits';
 
 export interface JuryWeights {
   trustWeight: number;
@@ -36,7 +37,7 @@ export function scoreFinalistForJuror(
   const targetedThisJuror = didTargetDirectly(weeks, finalist.id, juror.id);
   const bloodFactor = Math.min(1, bloodBreakdown.weightedScore / 5) * (targetedThisJuror ? 1.5 : 1.0);
   const respectFactor = getCompetitionScore(finalist) / 100;
-  const storyFactor = finalist.narrativeAwareness / 100;
+  const storyFactor = finalist.narrativeAwareness / 100 + storyFactorTraitBonus(finalist.personalityTags);
 
   return (
     w.trustWeight * trustFactor -

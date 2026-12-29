@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allianceFormTraitMultiplier,
+  allyProtectionTraitMultiplier,
   betrayalMultiplierFromTraits,
   competitionScoreTraitBonus,
   freeroamTrustBiasFromTraits,
+  grudgeGainTraitMultiplier,
   hasRecognizedHobby,
   nominationThreatWeightMultiplier,
   shareHobby,
+  storyFactorTraitBonus,
 } from '../traits';
-import { getCompetitionScore } from '../types';
+import { getCompetitionScore, getPerceivedThreat } from '../types';
 import type { Houseguest } from '../types';
 
 function baseHg(overrides: Partial<Houseguest> = {}): Houseguest {
@@ -61,6 +65,40 @@ describe('traits: 性格标签效果', () => {
   it('强势性格提高提名时的威胁权重倍率', () => {
     expect(nominationThreatWeightMultiplier(['dominant'])).toBeGreaterThan(1);
     expect(nominationThreatWeightMultiplier([])).toBe(1);
+  });
+
+  it('精于算计降低看起来的威胁，张扬则提高；且都不影响实际竞赛分', () => {
+    const calculating = baseHg({ personalityTags: ['calculating'] });
+    const flashy = baseHg({ personalityTags: ['flashy'] });
+    const plain = baseHg();
+
+    expect(getCompetitionScore(calculating)).toBe(getCompetitionScore(plain));
+    expect(getCompetitionScore(flashy)).toBe(getCompetitionScore(plain));
+    expect(getPerceivedThreat(calculating)).toBeLessThan(getPerceivedThreat(plain));
+    expect(getPerceivedThreat(flashy)).toBeGreaterThan(getPerceivedThreat(plain));
+  });
+
+  it('张扬/讨喜/幽默都会提高陪审团的叙事加成', () => {
+    const base = storyFactorTraitBonus([]);
+    expect(storyFactorTraitBonus(['flashy'])).toBeGreaterThan(base);
+    expect(storyFactorTraitBonus(['charming'])).toBeGreaterThan(base);
+    expect(storyFactorTraitBonus(['funny'])).toBeGreaterThan(base);
+  });
+
+  it('讲义气提高对盟友的投票保护倍率', () => {
+    expect(allyProtectionTraitMultiplier(['ally_protective'])).toBeGreaterThan(1);
+    expect(allyProtectionTraitMultiplier([])).toBe(1);
+  });
+
+  it('孤狼大幅降低结盟/入盟概率倍率', () => {
+    expect(allianceFormTraitMultiplier(['lone_wolf'])).toBeLessThan(1);
+    expect(allianceFormTraitMultiplier([])).toBe(1);
+  });
+
+  it('记仇放大仇恨增幅，大度缩小；两者叠加大致互相抵消', () => {
+    const base = grudgeGainTraitMultiplier([]);
+    expect(grudgeGainTraitMultiplier(['grudge_holder'])).toBeGreaterThan(base);
+    expect(grudgeGainTraitMultiplier(['forgiving'])).toBeLessThan(base);
   });
 });
 
