@@ -11,6 +11,7 @@ import {
 import type { HouseguestProfile } from '../game/types';
 import { MAX_PERSONALITY_TAGS, PERSONALITY_TRAITS } from '../game/traits';
 import { generateRandomHouseguestDraft } from '../game/randomHouseguest';
+import { ORIGINAL_ARCHETYPE_DRAFTS } from '../game/originalArchetypeDrafts';
 import { autoCropToCircleCenterSquare, readFileAsDataUrl } from '../lib/cropImage';
 
 /** 旧版"网球主题批量导入"功能生成的房客，职业字段里会带这个关键词，用于一次性清理 */
@@ -76,6 +77,7 @@ export function HouseguestPoolPage() {
   const [draft, setDraft] = useState<DraftProfile>(EMPTY_DRAFT);
   const [saving, setSaving] = useState(false);
   const [avatarImporting, setAvatarImporting] = useState(false);
+  const [archetypeImporting, setArchetypeImporting] = useState(false);
   const avatarFileInputRef = useRef<HTMLInputElement>(null);
 
   async function reload() {
@@ -205,6 +207,38 @@ export function HouseguestPoolPage() {
     }
   }
 
+  async function handleImportArchetypes() {
+    if (!window.confirm(`导入一组 ${ORIGINAL_ARCHETYPE_DRAFTS.length} 位原创人设房客（六维分数已按人设原型配置好）？同名已存在的会跳过。`)) {
+      return;
+    }
+    setArchetypeImporting(true);
+    try {
+      const currentProfiles = profiles ?? (await listHouseguestProfiles());
+      const existingNames = new Set(currentProfiles.map((p) => p.name));
+      const now = new Date().toISOString();
+      let added = 0;
+      for (const draft of ORIGINAL_ARCHETYPE_DRAFTS) {
+        if (existingNames.has(draft.name)) continue;
+        await putHouseguestProfile({
+          ...draft,
+          id: crypto.randomUUID(),
+          createdAt: now,
+          updatedAt: now,
+          seasonHistory: [],
+        });
+        added += 1;
+      }
+      await reload();
+      window.alert(
+        added > 0
+          ? `已导入 ${added} 位原创人设房客${added < ORIGINAL_ARCHETYPE_DRAFTS.length ? `（${ORIGINAL_ARCHETYPE_DRAFTS.length - added} 位同名房客已存在，跳过）` : ''}`
+          : '这些人设房客都已经在房客库里了，没有新增。',
+      );
+    } finally {
+      setArchetypeImporting(false);
+    }
+  }
+
   async function handleDelete(id: string) {
     if (!window.confirm('确定删除这位房客的档案吗？已参加过的赛季内数据不受影响。')) return;
     await deleteHouseguestProfile(id);
@@ -241,6 +275,17 @@ export function HouseguestPoolPage() {
       </button>
       <p className="mb-4 text-xs text-white/40">
         先把图片文件改名成跟房客姓名完全一样（例如"Luca Veron.jpg"），一次性多选上传，会自动匹配并裁成圆形头像；没匹配上的文件名会在导入后列出来。图片是你自己准备的素材，我这边只负责按文件名匹配和裁剪，不会帮你下载或生成任何人的照片。
+      </p>
+
+      <button
+        onClick={() => void handleImportArchetypes()}
+        disabled={archetypeImporting}
+        className="mb-4 min-h-11 w-full rounded-xl border border-dashed border-white/20 px-4 py-3 text-sm text-white/70 disabled:opacity-50"
+      >
+        {archetypeImporting ? '导入中…' : '✨ 导入一组原创人设房客（16 位，六维分数已配置）'}
+      </button>
+      <p className="mb-4 text-xs text-white/40">
+        16 位虚构人设房客，覆盖控场型大主持、扮猪吃老虎、戏剧核弹、逻辑流、读心流、反应快、气氛担当、直球派、反差萌、潜伏流、亲和辅助、共情直觉、高战力靶子等常见生存游戏人设原型，姓名、职业均为原创虚构，六维分数与人设描述一次性导入，可以直接编辑调整。
       </p>
 
       {profiles === null && <LoadingSkeleton lines={3} />}
