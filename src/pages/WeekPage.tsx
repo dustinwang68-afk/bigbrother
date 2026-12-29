@@ -1,26 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
-import { createSeededRng, type RNG } from '../game/rng';
+import { createSeededRng } from '../game/rng';
 import { getActiveHouseguests, HAVE_NOT_MIN_ACTIVE_HOUSEGUESTS, type Season, type WeekState } from '../game/types';
-import {
-  evict,
-  isFinalTwo,
-  nominate,
-  runFinalHohDecision,
-  runFinalHohPart1,
-  runFinalHohPart2,
-  runFinalHohPart3,
-  runFinalJuryVote,
-  runFreeroamDay,
-  runHohCompetition,
-  runSafetyCompetition,
-  runVetoCompetition,
-  startWeek,
-  updateJury,
-  vetoDecision,
-  vote,
-} from '../game/weekFlow';
+import { isFinalTwo } from '../game/weekFlow';
+import { canAdvanceWeek, getNextWeekAction } from '../game/weekAdvance';
 
 function isFinalThree(season: Season): boolean {
   return getActiveHouseguests(season).length === 3;
@@ -51,68 +35,6 @@ const PHASE_EXPLAINER: Record<string, string> = {
   final_jury_vote: '规则：只剩最后 2 人时，陪审团成员会根据信任、仇恨与历史恩怨对两位决赛者投票，得票多者获胜。',
 };
 
-interface NextAction {
-  label: string;
-  run: (season: Season, rng: RNG) => Season;
-}
-
-function getNextAction(season: Season): NextAction | null {
-  if (season.status === 'completed') return null;
-
-  const lastWeek: WeekState | undefined = season.weeks[season.weeks.length - 1];
-
-  if (!lastWeek || lastWeek.phase === 'week_complete') {
-    return { label: '开始新的一周', run: (s) => startWeek(s) };
-  }
-
-  switch (lastWeek.phase) {
-    case 'hoh_competition':
-      return { label: '第 1 天 · 进行 HOH 竞赛', run: runHohCompetition };
-    case 'nomination':
-      return { label: '第 2 天 · 进行提名仪式', run: nominate };
-    case 'freeroam':
-      return lastWeek.currentDay === 3
-        ? { label: '第 3 天 · 自由活动日', run: runFreeroamDay }
-        : { label: '第 6 天 · 自由活动日（推进到第 7 天）', run: runFreeroamDay };
-    case 'safety_competition':
-      return { label: '第 3 天 · 进行保卫战（决定本周贫民）', run: runSafetyCompetition };
-    case 'veto_competition':
-      return { label: '第 4 天 · 进行 Veto 竞赛', run: runVetoCompetition };
-    case 'veto_decision':
-      return { label: '第 5 天 · 进行 Veto 仪式', run: vetoDecision };
-    case 'voting':
-      return {
-        label: '第 7 天 · 淘汰会议',
-        run: (s, rng) => {
-          let next = vote(s, rng);
-          next = evict(next);
-          next = updateJury(next);
-          return next;
-        },
-      };
-    case 'final_hoh_part1':
-      return { label: '第 1 天 · 终极 HOH 第一轮（3 人同场）', run: runFinalHohPart1 };
-    case 'final_hoh_part2':
-      return { label: '第 2 天 · 终极 HOH 第二轮（两位输家对战）', run: runFinalHohPart2 };
-    case 'final_hoh_part3':
-      return { label: '第 3 天 · 终极 HOH 第三轮（决出终极 HOH）', run: runFinalHohPart3 };
-    case 'final_hoh_decision':
-      return {
-        label: '第 4 天 · 终极 HOH 决定驱逐',
-        run: (s, rng) => {
-          let next = runFinalHohDecision(s, rng);
-          next = evict(next);
-          next = updateJury(next);
-          return next;
-        },
-      };
-    case 'final_jury_vote':
-      return { label: '进行终局陪审团投票', run: runFinalJuryVote };
-    default:
-      return null;
-  }
-}
-
 export function WeekPage() {
   const { season, saveSeason } = useSeasonContext();
   const [advancing, setAdvancing] = useState(false);
@@ -120,7 +42,7 @@ export function WeekPage() {
 
   const lastWeek: WeekState | undefined = season.weeks[season.weeks.length - 1];
   const nameOfFn = (id: string | null) => nameOf(season.houseguests, id);
-  const nextAction = getNextAction(season);
+  const nextAction = getNextWeekAction(season);
 
   const log = useMemo(() => {
     if (!lastWeek) return [];
@@ -168,7 +90,7 @@ export function WeekPage() {
   }, [lastWeek, season.winnerId, season.runnerUpId, season.juryVotes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const activeCount = getActiveHouseguests(season).length;
-  const canAdvance = season.status !== 'completed' && activeCount >= 2 && season.houseguests.length >= 3 && !!nextAction;
+  const canAdvance = canAdvanceWeek(season);
   const explainerPhase =
     !lastWeek || lastWeek.phase === 'week_complete'
       ? isFinalTwo(season)

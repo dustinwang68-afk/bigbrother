@@ -1,11 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
-import { getCurrentWeekState, type ActivityLogEntry, type Houseguest, type Relationship } from '../game/types';
+import { getCurrentWeekState, type ActivityLogEntry, type Houseguest, type Relationship, type Season } from '../game/types';
 import { FLOORS, ROOMS, HAVE_NOT_ROOM_ID, DEFAULT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from '../game/house';
 import { runHouseLiveTick } from '../game/houseLive';
 import { evolveAlliances } from '../game/alliances';
 import { createSeededRng } from '../game/rng';
+import { canAdvanceWeek, getNextWeekAction } from '../game/weekAdvance';
+
+const PHASE_LABEL: Record<string, string> = {
+  hoh_competition: 'HOH 竞赛',
+  nomination: '提名仪式',
+  freeroam: '自由活动日',
+  safety_competition: '保卫战',
+  veto_competition: 'Veto 竞赛',
+  veto_decision: 'Veto 仪式',
+  voting: '投票之夜',
+  eviction: '驱逐结算',
+  jury_update: '陪审团更新',
+  week_complete: '本周已完成',
+  final_hoh_part1: '终极 HOH 第一轮',
+  final_hoh_part2: '终极 HOH 第二轮',
+  final_hoh_part3: '终极 HOH 第三轮',
+  final_hoh_decision: '终极 HOH 驱逐决定',
+  final_jury_vote: '终局陪审团投票',
+};
 
 /** 第一次开局时用来随机打散房客初始位置的房间池（排除贫民房，贫民单独处理） */
 const SCATTER_ROOM_IDS = WANDERABLE_ROOM_IDS.filter((id) => id !== HAVE_NOT_ROOM_ID);
@@ -145,11 +164,58 @@ export function HousePage() {
     };
   }, []);
 
+  const [dayAdvanceNotice, setDayAdvanceNotice] = useState<string | null>(null);
+  const advancingDayRef = useRef(false);
+
+  // 观察模式的时钟走满 24 小时（跨过午夜）时，自动推进游戏本身的下一天/下一个节点，
+  // 不用再手动跳去"本周流程"页点按钮——跟手动点一次按钮是完全一样的动作，只是触发方式变了
+  async function advanceOneDay() {
+    if (advancingDayRef.current) return;
+    advancingDayRef.current = true;
+    try {
+      const latestPositions = positionsRef.current;
+      const nextHouseguests = season.houseguests.map((h) =>
+        latestPositions[h.id] ? { ...h, currentRoom: latestPositions[h.id] } : h
+      );
+      const seasonWithHouseLive: Season = {
+        ...season,
+        houseguests: nextHouseguests,
+        relationships: relationshipsRef.current,
+        activityLog: activityLogRef.current,
+      };
+      const seasonWithAlliances = evolveAlliances(seasonWithHouseLive, createSeededRng(Math.random()));
+
+      dirtyRef.current = false;
+
+      if (!canAdvanceWeek(seasonWithAlliances)) {
+        await saveSeason(seasonWithAlliances);
+        return;
+      }
+
+      const action = getNextWeekAction(seasonWithAlliances)!;
+      const rng = createSeededRng(`${season.id}-house-auto-advance-${season.currentWeek}-${Date.now()}`);
+      const advanced = action.run(seasonWithAlliances, rng);
+      await saveSeason(advanced);
+
+      setDayAdvanceNotice(`🌅 新的一天：${action.label}`);
+    } finally {
+      advancingDayRef.current = false;
+    }
+  }
+
+  // 提示条显示几秒后自动消失
+  useEffect(() => {
+    if (!dayAdvanceNotice) return;
+    const timer = setTimeout(() => setDayAdvanceNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [dayAdvanceNotice]);
+
   useEffect(() => {
     if (!playing) return;
     const intervalMs = BASE_MS_PER_TICK / speed;
     const timer = setInterval(() => {
-      const nextMinutes = (clockMinutesRef.current + TICK_MINUTES) % (24 * 60);
+      const previousMinutes = clockMinutesRef.current;
+      const nextMinutes = (previousMinutes + TICK_MINUTES) % (24 * 60);
       clockMinutesRef.current = nextMinutes;
       setClockMinutes(nextMinutes);
       const rng = createSeededRng(Math.random());
@@ -168,7 +234,12 @@ export function HousePage() {
 
       dirtyRef.current = true;
       tickCountRef.current += 1;
-      if (tickCountRef.current % FLUSH_EVERY_N_TICKS === 0) {
+
+      // 跨过午夜（这一跳让时钟从接近 24:00 绕回到接近 00:00）：观察时间走满了 24 小时，
+      // 自动推进游戏本身的下一天
+      if (nextMinutes < previousMinutes) {
+        void advanceOneDay();
+      } else if (tickCountRef.current % FLUSH_EVERY_N_TICKS === 0) {
         void persistAll();
       }
     }, intervalMs);
@@ -206,8 +277,20 @@ export function HousePage() {
     <div className="px-4 py-6">
       <h1 className="mb-1 text-xl font-bold">老大哥房屋</h1>
       <p className="mb-3 text-xs text-white/40">
-        观察模式：没有固定任务的房客会在屋里自由闲逛，偶遇时会聊天/产生摩擦，这些互动会真实影响彼此的好感度，并进而影响之后的提名/投票决策。
+        观察模式：没有固定任务的房客会在屋里自由闲逛，偶遇时会聊天/产生摩擦，这些互动会真实影响彼此的好感度，并进而影响之后的提名/投票决策。观察时间每走满 24 小时，会自动推进游戏本身的下一天。
       </p>
+
+      {week && (
+        <p className="mb-3 text-xs text-white/50">
+          第 {week.week} 周 · 第 {week.currentDay} 天 · {PHASE_LABEL[week.phase] ?? week.phase}
+        </p>
+      )}
+
+      {dayAdvanceNotice && (
+        <div className="mb-3 rounded-xl bg-brand-accent/20 px-3 py-2 text-center text-xs text-brand-accent">
+          {dayAdvanceNotice}
+        </div>
+      )}
 
       <div className="mb-3 flex items-center justify-between rounded-xl bg-white/5 px-3 py-2">
         <div className="flex items-center gap-2">
