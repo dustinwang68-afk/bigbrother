@@ -148,8 +148,8 @@ export interface BatchVoteResult {
 export function decideAllVotes(context: BatchVoteContext, rng: RNG): BatchVoteResult {
   const nomineeIds: [string, string] = [context.nominees[0].id, context.nominees[1].id];
 
-  const relevantAlliances = context.alliances.filter((a) =>
-    a.memberIds.some((id) => context.voters.some((v) => v.id === id))
+  const relevantAlliances = context.alliances.filter(
+    (a) => a.status === 'active' && a.memberIds.some((id) => context.voters.some((v) => v.id === id))
   );
   const consensusByAlliance = new Map<string, AllianceConsensus>();
   for (const alliance of relevantAlliances) {

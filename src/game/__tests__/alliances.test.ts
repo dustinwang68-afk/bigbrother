@@ -50,34 +50,60 @@ function makeSeason(houseguests: Houseguest[], alliances: Alliance[] = []): Seas
 }
 
 describe('alliances: evolveAlliances', () => {
-  it('互相信任值足够高时，经过多次调用后会自然结成联盟', () => {
+  it('三人互相信任值都足够高时，经过多次调用后会自然结成至少 3 人的联盟', () => {
     const a = makeHouseguest('a');
     const b = makeHouseguest('b');
-    const season = makeSeason([a, b]);
+    const c = makeHouseguest('c');
+    const season = makeSeason([a, b, c]);
+    const highTrustRelationships = [
+      { guestA: 'a', guestB: 'b', trustScore: 90, grudgeScore: 0 },
+      { guestA: 'a', guestB: 'c', trustScore: 90, grudgeScore: 0 },
+      { guestA: 'b', guestB: 'c', trustScore: 90, grudgeScore: 0 },
+    ];
 
     let formed = false;
     for (let seedIndex = 0; seedIndex < 30 && !formed; seedIndex++) {
       const rng = createSeededRng(`alliance-form-seed-${seedIndex}`);
-      const result = evolveAlliances(
-        { ...season, relationships: [{ guestA: 'a', guestB: 'b', trustScore: 90, grudgeScore: 0 }] },
-        rng
-      );
+      const result = evolveAlliances({ ...season, relationships: highTrustRelationships }, rng);
       if (result.alliances.length > 0) {
         formed = true;
-        expect(result.alliances[0].memberIds.sort()).toEqual(['a', 'b']);
-        expect(['a', 'b']).toContain(result.alliances[0].founderId);
+        expect(result.alliances[0].memberIds.sort()).toEqual(['a', 'b', 'c']);
+        expect(['a', 'b', 'c']).toContain(result.alliances[0].founderId);
         expect(result.alliances[0].status).toBe('active');
       }
     }
     expect(formed).toBe(true);
   });
 
+  it('只有两人互相信任、没有第三人同时信任这两人时，不会结成联盟（联盟至少要 3 人）', () => {
+    const a = makeHouseguest('a');
+    const b = makeHouseguest('b');
+    const c = makeHouseguest('c');
+    const season = makeSeason([a, b, c]);
+    const relationships = [
+      { guestA: 'a', guestB: 'b', trustScore: 90, grudgeScore: 0 },
+      { guestA: 'a', guestB: 'c', trustScore: 20, grudgeScore: 0 },
+      { guestA: 'b', guestB: 'c', trustScore: 20, grudgeScore: 0 },
+    ];
+
+    for (let seedIndex = 0; seedIndex < 20; seedIndex++) {
+      const rng = createSeededRng(`alliance-need-third-seed-${seedIndex}`);
+      const result = evolveAlliances({ ...season, relationships }, rng);
+      expect(result.alliances).toHaveLength(0);
+    }
+  });
+
   it('信任值不够时，不会结成联盟', () => {
     const a = makeHouseguest('a');
     const b = makeHouseguest('b');
+    const c = makeHouseguest('c');
     const season = {
-      ...makeSeason([a, b]),
-      relationships: [{ guestA: 'a', guestB: 'b', trustScore: 50, grudgeScore: 0 }],
+      ...makeSeason([a, b, c]),
+      relationships: [
+        { guestA: 'a', guestB: 'b', trustScore: 50, grudgeScore: 0 },
+        { guestA: 'a', guestB: 'c', trustScore: 50, grudgeScore: 0 },
+        { guestA: 'b', guestB: 'c', trustScore: 50, grudgeScore: 0 },
+      ],
     };
 
     for (let seedIndex = 0; seedIndex < 20; seedIndex++) {

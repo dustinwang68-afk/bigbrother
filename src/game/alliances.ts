@@ -52,7 +52,9 @@ export function evolveAlliances(season: Season, rng: RNG): Season {
   const active = getActiveHouseguests(season);
   let alliances = season.alliances;
 
-  // 1. 两人结盟：遍历所有在住房客两两组合
+  // 1. 结盟：联盟至少要有 3 个人才算正式结成——两人互相信任只是必要条件，
+  // 还需要同时存在至少一位对这两人都足够信任的"第三人"，三人一起才正式结盟
+  // （现实里的联盟基本不会只是两人抱团，那更像是"暧昧"/个人同盟而不是正式联盟）
   for (let i = 0; i < active.length; i++) {
     for (let j = i + 1; j < active.length; j++) {
       const a = active[i];
@@ -60,20 +62,33 @@ export function evolveAlliances(season: Season, rng: RNG): Season {
       if (shareAnyActiveAlliance(a.id, b.id, alliances)) continue;
       const mutualTrust = Math.min(trust(season.relationships, a.id, b.id), trust(season.relationships, b.id, a.id));
       if (mutualTrust < ALLIANCE_FORM_TRUST_THRESHOLD) continue;
-      // "孤狼"性格更不容易结盟：取两人里更"孤狼"的那个来打折扣
+
+      const thirdCandidates = active.filter((h) => h.id !== a.id && h.id !== b.id).filter((c) => {
+        const trustWithA = Math.min(trust(season.relationships, a.id, c.id), trust(season.relationships, c.id, a.id));
+        const trustWithB = Math.min(trust(season.relationships, b.id, c.id), trust(season.relationships, c.id, b.id));
+        return trustWithA >= ALLIANCE_FORM_TRUST_THRESHOLD && trustWithB >= ALLIANCE_FORM_TRUST_THRESHOLD;
+      });
+      if (thirdCandidates.length === 0) continue;
+      const c = rng.pick(thirdCandidates);
+
+      // "孤狼"性格更不容易结盟：取三人里最"孤狼"的那个来打折扣
       const formChance =
         ALLIANCE_FORM_CHANCE *
-        Math.min(allianceFormTraitMultiplier(a.personalityTags), allianceFormTraitMultiplier(b.personalityTags));
+        Math.min(
+          allianceFormTraitMultiplier(a.personalityTags),
+          allianceFormTraitMultiplier(b.personalityTags),
+          allianceFormTraitMultiplier(c.personalityTags)
+        );
       if (rng.next() >= formChance) continue;
 
-      const founder = a.socialIntelligence >= b.socialIntelligence ? a : b;
+      const founder = [a, b, c].reduce((best, h) => (h.socialIntelligence > best.socialIntelligence ? h : best));
       const newAlliance: Alliance = {
         // 不用 crypto.randomUUID()：那样同一个随机种子跑两次会产生不同的联盟 id，
         // 破坏了整个游戏引擎"相同种子 = 相同结果"的可复现性约定
-        id: `alliance-w${season.currentWeek}-${a.id}-${b.id}-${alliances.length}`,
+        id: `alliance-w${season.currentWeek}-${a.id}-${b.id}-${c.id}-${alliances.length}`,
         name: pickAllianceName(rng),
         isSecret: true,
-        memberIds: [a.id, b.id],
+        memberIds: [a.id, b.id, c.id],
         founderId: founder.id,
         formedWeek: season.currentWeek,
         status: 'active',

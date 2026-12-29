@@ -242,6 +242,9 @@ export interface Season {
   updatedAt: string;
   /** 房屋可视化的动态日志（可选字段，旧存档没有则视为空数组），只保留最近若干条 */
   activityLog?: ActivityLogEntry[];
+  /** 房屋可视化观察时钟当前走到的分钟数（0-1439，可选字段，旧存档没有则从早上 9 点开始）；
+   * 用来保证每次切回"老大哥房屋"页面时，时间是接着走的，而不是每次都从 9 点重新开始 */
+  houseClockMinutes?: number;
 }
 
 /** 旧版本（三维能力值）留下来的字段名，只用于下面的兼容迁移 */

@@ -79,13 +79,14 @@ export function HousePage() {
   const { season, saveSeason } = useSeasonContext();
   const week = getCurrentWeekState(season);
   const [floor, setFloor] = useState(1);
-  const [clockMinutes, setClockMinutes] = useState(9 * 60);
+  // 时钟从上次离开时停留的分钟数继续走，而不是每次都从早上 9 点重新开始
+  const [clockMinutes, setClockMinutes] = useState(() => season.houseClockMinutes ?? 9 * 60);
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState<Speed>(1);
   const [positions, setPositions] = useState<Record<string, string>>({});
   const [activityLog, setActivityLog] = useState<ActivityLogEntry[]>(() => season.activityLog ?? []);
 
-  const clockMinutesRef = useRef(9 * 60);
+  const clockMinutesRef = useRef(season.houseClockMinutes ?? 9 * 60);
   const positionsRef = useRef<Record<string, string>>({});
   const relationshipsRef = useRef<Relationship[]>(season.relationships);
   const activityLogRef = useRef<ActivityLogEntry[]>(activityLog);
@@ -148,6 +149,7 @@ export function HousePage() {
       houseguests: nextHouseguests,
       relationships: relationshipsRef.current,
       activityLog: activityLogRef.current,
+      houseClockMinutes: clockMinutesRef.current,
     });
   }
 
@@ -182,6 +184,7 @@ export function HousePage() {
         houseguests: nextHouseguests,
         relationships: relationshipsRef.current,
         activityLog: activityLogRef.current,
+        houseClockMinutes: clockMinutesRef.current,
       };
       const seasonWithAlliances = evolveAlliances(seasonWithHouseLive, createSeededRng(Math.random()));
 

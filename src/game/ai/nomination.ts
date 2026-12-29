@@ -7,7 +7,8 @@ import { computeBloodOnHandsBreakdown, getBetrayalCount } from './memory';
 import { nominationThreatWeightMultiplier } from '../traits';
 
 export function shareAlliance(aId: string, bId: string, alliances: Alliance[]): boolean {
-  return alliances.some((a) => a.memberIds.includes(aId) && a.memberIds.includes(bId));
+  // 只看还"活着"的联盟：已经破裂（dissolved）的联盟不该在提名/Veto/投票决策里继续被当成盟友关系
+  return alliances.some((a) => a.status === 'active' && a.memberIds.includes(aId) && a.memberIds.includes(bId));
 }
 
 export interface NominationWeights {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Alliance, Houseguest, Relationship, WeekState } from '../types';
 import { createSeededRng } from '../rng';
-import { pickNominees, type NominationContext } from '../ai/nomination';
+import { pickNominees, shareAlliance, type NominationContext } from '../ai/nomination';
 import { decideVetoUsage, type VetoContext } from '../ai/veto';
 import { decideAllVotes, type BatchVoteContext } from '../ai/voting';
 import { tallyJuryVotes } from '../ai/jury';
@@ -59,6 +59,18 @@ describe('nomination: 避开联盟、针对高威胁', () => {
     expect(nominees).toContain(threatA.id);
     expect(nominees).toContain(threatB.id);
     expect(nominees).not.toContain(ally.id);
+  });
+
+  it('shareAlliance：已经瓦解（dissolved）的联盟不再算作盟友关系，只有 active 的联盟才算', () => {
+    const alliances: Alliance[] = [
+      { id: 'a1', name: 'Old Core', isSecret: true, memberIds: ['hoh', 'exAlly'], founderId: 'hoh', formedWeek: 1, status: 'dissolved', betrayals: [] },
+      { id: 'a2', name: 'Current Core', isSecret: true, memberIds: ['hoh', 'ally'], founderId: 'hoh', formedWeek: 2, status: 'active', betrayals: [] },
+    ];
+
+    // 联盟已经瓦解：不该再被当成盟友关系（即使 memberIds 里还留着这两个人）
+    expect(shareAlliance('hoh', 'exAlly', alliances)).toBe(false);
+    // 还在生效的联盟：正常算作盟友关系
+    expect(shareAlliance('hoh', 'ally', alliances)).toBe(true);
   });
 });
 
