@@ -72,7 +72,7 @@ describe('houseLive: runHouseLiveTick', () => {
     expect(result.relationships).toEqual([]);
   });
 
-  it('产出的动态条数不会超过单次 tick 的上限', () => {
+  it('产出的动态条数不会超过单次 tick 的上限（上限会随在住人数适当放宽）', () => {
     const houseguests = Array.from({ length: 20 }, (_, i) =>
       makeHouseguest(`hg${i}`, { currentRoom: i % 2 === 0 ? 'f1_living' : 'f1_study', social: 95 })
     );
@@ -81,6 +81,25 @@ describe('houseLive: runHouseLiveTick', () => {
 
     const rng = createSeededRng('crowded-seed');
     const result = runHouseLiveTick(houseguests, positions, [], rng);
-    expect(result.newEntries.length).toBeLessThanOrEqual(3);
+    // 20 人时上限 = max(3, ceil(20/3)) = 7
+    expect(result.newEntries.length).toBeLessThanOrEqual(7);
+  });
+
+  it('同一个房间人多时，一个 tick 里可以撮合不止一对互动，避免只有落单的人才有动态', () => {
+    const houseguests = Array.from({ length: 8 }, (_, i) =>
+      makeHouseguest(`hg${i}`, { currentRoom: 'f1_living', social: 95 })
+    );
+    const positions: Record<string, string> = {};
+    for (const h of houseguests) positions[h.id] = 'f1_living';
+
+    let sawMultiplePairsInOneTick = false;
+    for (let seedIndex = 0; seedIndex < 30 && !sawMultiplePairsInOneTick; seedIndex++) {
+      const rng = createSeededRng(`multi-pair-seed-${seedIndex}`);
+      const result = runHouseLiveTick(houseguests, positions, [], rng);
+      const encounterEntries = result.newEntries.filter((e) => e.houseguestIds.length === 2);
+      if (encounterEntries.length >= 2) sawMultiplePairsInOneTick = true;
+    }
+
+    expect(sawMultiplePairsInOneTick).toBe(true);
   });
 });

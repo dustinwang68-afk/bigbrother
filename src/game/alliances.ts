@@ -9,13 +9,14 @@ import { getActiveHouseguests } from './types';
 import { trust, updateTrust } from './relationships';
 import type { RNG } from './rng';
 
-/** 两人互相信任达到这个值以上，才有可能结成新联盟 */
-const ALLIANCE_FORM_TRUST_THRESHOLD = 75;
-/** 每次自由活动日结算后，满足条件的一对人实际结盟的概率 */
-const ALLIANCE_FORM_CHANCE = 0.4;
+/** 两人互相信任达到这个值以上，才有可能结成新联盟
+ * （调低过：现在房屋闲逛的互动会更频繁地触发这项检查，门槛太高的话第一周基本不可能结盟） */
+const ALLIANCE_FORM_TRUST_THRESHOLD = 62;
+/** 每次检查时，满足条件的一对人实际结盟的概率（调高，让结盟不至于要等很多轮） */
+const ALLIANCE_FORM_CHANCE = 0.65;
 /** 非成员对联盟内所有成员的信任都达到这个值以上，才有可能被邀请入盟 */
-const ALLIANCE_JOIN_TRUST_THRESHOLD = 65;
-const ALLIANCE_JOIN_CHANCE = 0.3;
+const ALLIANCE_JOIN_TRUST_THRESHOLD = 58;
+const ALLIANCE_JOIN_CHANCE = 0.45;
 /** 联盟人数上限，避免最后所有人变成一个大联盟 */
 const ALLIANCE_MAX_MEMBERS = 5;
 
@@ -62,7 +63,9 @@ export function evolveAlliances(season: Season, rng: RNG): Season {
 
       const founder = a.social >= b.social ? a : b;
       const newAlliance: Alliance = {
-        id: crypto.randomUUID(),
+        // 不用 crypto.randomUUID()：那样同一个随机种子跑两次会产生不同的联盟 id，
+        // 破坏了整个游戏引擎"相同种子 = 相同结果"的可复现性约定
+        id: `alliance-w${season.currentWeek}-${a.id}-${b.id}-${alliances.length}`,
         name: pickAllianceName(rng),
         isSecret: true,
         memberIds: [a.id, b.id],

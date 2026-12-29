@@ -2,9 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
 import { getCurrentWeekState, type ActivityLogEntry, type Houseguest, type Relationship } from '../game/types';
-import { FLOORS, ROOMS, HAVE_NOT_ROOM_ID, DEFAULT_ROOM_ID, getRoom } from '../game/house';
+import { FLOORS, ROOMS, HAVE_NOT_ROOM_ID, DEFAULT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from '../game/house';
 import { runHouseLiveTick } from '../game/houseLive';
+import { evolveAlliances } from '../game/alliances';
 import { createSeededRng } from '../game/rng';
+
+/** 第一次开局时用来随机打散房客初始位置的房间池（排除贫民房，贫民单独处理） */
+const SCATTER_ROOM_IDS = WANDERABLE_ROOM_IDS.filter((id) => id !== HAVE_NOT_ROOM_ID);
+
+function pickScatterRoom(): string {
+  return SCATTER_ROOM_IDS[Math.floor(Math.random() * SCATTER_ROOM_IDS.length)];
+}
 
 type Speed = 0.5 | 1 | 2 | 4;
 
@@ -68,13 +76,15 @@ export function HousePage() {
 
   const activeHouseguests = useMemo(() => season.houseguests.filter((h) => h.status === 'active'), [season.houseguests]);
 
-  // 初始化：从 season 里读取每位房客当前所在房间（没有则放客厅；本周贫民固定在贫民房）
+  // 初始化：从 season 里读取每位房客当前所在房间；贫民固定在贫民房；
+  // 从来没有记录过位置的房客（新一周/新加入），不要全部堆到同一个默认房间，
+  // 而是随机打散到各个房间，避免每次打开页面大家都挤在"客厅"里
   useEffect(() => {
     setPositions((prev) => {
       const next = { ...prev };
       for (const h of activeHouseguests) {
         if (next[h.id]) continue;
-        next[h.id] = h.isHaveNot ? HAVE_NOT_ROOM_ID : h.currentRoom ?? DEFAULT_ROOM_ID;
+        next[h.id] = h.isHaveNot ? HAVE_NOT_ROOM_ID : h.currentRoom ?? pickScatterRoom();
       }
       positionsRef.current = next;
       return next;
@@ -89,13 +99,32 @@ export function HousePage() {
     const nextHouseguests = season.houseguests.map((h) =>
       latestPositions[h.id] ? { ...h, currentRoom: latestPositions[h.id] } : h
     );
+    // 顺手推进一次联盟演化：好感度在闲逛里涨得比每周两次的自由活动日结算更频繁，
+    // 不借着这个机会检查一下的话，联盟永远要等到周三/周六才有可能结成
+    const seasonWithAlliances = evolveAlliances(
+      { ...season, relationships: relationshipsRef.current },
+      createSeededRng(Math.random())
+    );
     await saveSeason({
-      ...season,
+      ...seasonWithAlliances,
       houseguests: nextHouseguests,
       relationships: relationshipsRef.current,
       activityLog: activityLogRef.current,
     });
   }
+
+  const persistAllRef = useRef(persistAll);
+  useEffect(() => {
+    persistAllRef.current = persistAll;
+  });
+
+  // 离开这个页面（切换到别的标签）时也要落盘一次，否则没攒够 FLUSH_EVERY_N_TICKS
+  // 的闲逛进度/好感度变化会被静默丢弃，下次回来又变成"重新开局"
+  useEffect(() => {
+    return () => {
+      void persistAllRef.current();
+    };
+  }, []);
 
   useEffect(() => {
     if (!playing) return;

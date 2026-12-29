@@ -23,14 +23,17 @@ import {
   pickRandom,
 } from './activityFlavors';
 
-/** 每次换房间的概率 */
-export const WANDER_CHANCE = 0.3;
+/** 每次换房间的概率（调高一些，避免大家长期堆在同一个房间不动） */
+export const WANDER_CHANCE = 0.45;
 /** 独自待在房间时，生成一条"动态"的概率 */
 const SOLO_ACTIVITY_CHANCE = 0.45;
 /** 两人同处一室时，生成一次互动的概率 */
 const ENCOUNTER_CHANCE = 0.55;
-/** 单次 tick 最多产出的动态条数（避免房客很多时刷屏） */
-const MAX_ENTRIES_PER_TICK = 3;
+/** 单次 tick 最多产出的动态条数（避免房客很多时刷屏）；房客越多，上限也会按比例放宽，
+ * 否则人多的时候大部分人都轮不到，动态会被少数几个落单的人长期霸屏 */
+const MIN_MAX_ENTRIES_PER_TICK = 3;
+/** 一个房间里挤的人越多，这一个 tick 里允许撮合的互动对数也越多（但设了上限避免刷屏） */
+const MAX_PAIRS_PER_ROOM_PER_TICK = 3;
 
 /** 爱好关键词分组下标 → 更"对口"的房间类别（见 traits.ts 的 HOBBY_KEYWORD_GROUPS 顺序） */
 const HOBBY_INDEX_PREFERRED_CATEGORY: Record<number, string> = {
@@ -179,19 +182,29 @@ export function runHouseLiveTick(
       const entry = soloActivityEntry(occupants[0], roomId, rng);
       if (entry) candidates.push(entry);
     } else if (occupants.length >= 2) {
-      // 每个房间每个 tick 最多生成 1 次互动（人多的房间不会一次性刷出一堆）
-      const [a, b] = rng.pickMany(occupants, 2);
-      const result = encounterEntry(a, b, roomId, nextRelationships, rng);
-      if (result) {
-        nextRelationships = result.nextRelationships;
-        candidates.push(result.entry);
+      // 房间里人越多，这一 tick 允许撮合的互动对数也越多（但封顶），
+      // 否则一个挤了七八个人的房间每 tick 也只出一条动态，个人几乎轮不到，
+      // 导致动态时间线长期被"落单在别的房间"的那一两个人霸屏
+      const pairRounds = Math.min(Math.floor(occupants.length / 2), MAX_PAIRS_PER_ROOM_PER_TICK);
+      const pool = [...occupants];
+      for (let round = 0; round < pairRounds && pool.length >= 2; round++) {
+        const [a, b] = rng.pickMany(pool, 2);
+        pool.splice(pool.indexOf(a), 1);
+        pool.splice(pool.indexOf(b), 1);
+        const result = encounterEntry(a, b, roomId, nextRelationships, rng);
+        if (result) {
+          nextRelationships = result.nextRelationships;
+          candidates.push(result.entry);
+        }
       }
     }
   }
 
+  // 房客越多，单次 tick 允许展示的动态条数上限也跟着放宽
+  const maxEntriesThisTick = Math.max(MIN_MAX_ENTRIES_PER_TICK, Math.ceil(activeHouseguests.length / 3));
   let newEntries = candidates;
-  if (newEntries.length > MAX_ENTRIES_PER_TICK) {
-    newEntries = rng.pickMany(candidates, MAX_ENTRIES_PER_TICK);
+  if (newEntries.length > maxEntriesThisTick) {
+    newEntries = rng.pickMany(candidates, maxEntriesThisTick);
   }
 
   return { positions: next, relationships: nextRelationships, newEntries };
