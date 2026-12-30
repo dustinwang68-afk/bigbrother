@@ -23,6 +23,42 @@ import { evolveAlliances, recordAllianceBetrayal } from './alliances';
 import { tallyJuryVotes } from './ai/jury';
 import { recordEvent } from './ai/memory';
 
+/** 被提名、被投票驱逐这类"被针对"的游戏事件会立刻留下怨恨，而不是只靠日常社交摩擦慢慢攒 */
+const NOMINATION_GRUDGE_GAIN = 10;
+const VOTE_AGAINST_GRUDGE_GAIN = 6;
+
+/** HOH 在位期间会主动拉拢提名席以外的人，为自己卸任后的处境"上保险"——
+ * 这是现实 Big Brother 里非常常见的策略：手握权力的这一周，正是修复关系、拉拢票仓的最佳时机。
+ * 前几周尤其关键（本季刚开局，个人威胁还没显现，但"第二周就把上周 HOH 干掉"是很常见的剧本），
+ * 所以越早期的 HOH，这笔社交投资的回报（信任增幅）越大。 */
+const HOH_CAMPAIGN_TRUST_GAIN_BASE = 2;
+const EARLY_GAME_CAMPAIGN_WEEK_THRESHOLD = 3;
+const EARLY_GAME_CAMPAIGN_MULTIPLIER = 2;
+
+/**
+ * HOH 任内的自保社交：对提名席以外的所有在住房客（不含自己）做一次信任"投资"，
+ * 社交智力越高、投资回报越好；本季前几周效果翻倍，帮助新科 HOH 卸任后不至于第二周就被针对。
+ */
+function applyHohSelfPreservationCampaign(
+  season: Season,
+  hoh: Houseguest,
+  nominees: string[],
+  currentWeek: number
+): Season {
+  const others = getActiveHouseguests(season).filter((h) => h.id !== hoh.id && !nominees.includes(h.id));
+  if (others.length === 0) return season;
+
+  const earlyGameMultiplier = currentWeek <= EARLY_GAME_CAMPAIGN_WEEK_THRESHOLD ? EARLY_GAME_CAMPAIGN_MULTIPLIER : 1;
+  let nextRelationships = season.relationships;
+  for (const other of others) {
+    const gain = Math.round((HOH_CAMPAIGN_TRUST_GAIN_BASE + hoh.socialIntelligence / 40) * earlyGameMultiplier);
+    // 信任值是两人共享的一个数（见 relationships.ts），提升之后下周无论谁掌权，
+    // 双方互相提名/投票时都会更倾向于手下留情
+    nextRelationships = updateTrust(nextRelationships, other.id, hoh.id, gain);
+  }
+  return { ...season, relationships: nextRelationships };
+}
+
 function assertPhase(week: WeekState, expected: WeekState['phase']) {
   if (week.phase !== expected) {
     throw new Error(`weekFlow: 期望阶段 "${expected}"，但当前阶段是 "${week.phase}"`);
@@ -250,8 +286,13 @@ export function nominate(season: Season, rng: RNG): Season {
           actorId: hoh.id,
         }),
       },
+      // 被提名是最直接的"被针对"：提名人会立刻对 HOH 记一笔怨恨，而不是只靠信任值下降体现
+      relationships: updateGrudge(nextSeason.relationships, nomineeId, hoh.id, NOMINATION_GRUDGE_GAIN),
     };
   }
+
+  // HOH 任内不是只会提名别人：也要为自己卸任后的处境做点"自保"，拉拢提名席以外的人
+  nextSeason = applyHohSelfPreservationCampaign(nextSeason, hoh, nominees, week.week);
 
   return replaceCurrentWeek(applyDailyNeeds(nextSeason), { ...week, nominees, phase: 'freeroam', currentDay: 3 });
 }
@@ -284,22 +325,20 @@ export function runFreeroamDay(season: Season, rng: RNG): Season {
       const hobbyBonus = shareHobby(a.hobbies, b.hobbies) ? 3 : 0;
       const trustDelta = Math.round(2 + socialBias * 6 - existingGrudge / 25 + traitBias + hobbyBonus);
       nextRelationships = updateTrust(nextRelationships, a.id, b.id, trustDelta);
-      if (existingGrudge > 30) {
-        // 适应力/韧性越强，越不容易被一次摩擦激化成更深的仇怨
+      // 同 houseLive.ts：不再要求"已经有怨恨"才累积怨恨，否则怨恨值永远困在 0 用不上。
+      // 只要这次自由活动的偶遇是冷场/不愉快的，就至少留一点小疙瘩；已有积怨时更容易火上浇油。
+      if (trustDelta <= 0) {
         const adaptabilityDamping = (a.adaptability + b.adaptability) / 300;
         const escalationChance = Math.max(
           0,
           0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags) - adaptabilityDamping
         );
-        if (rng.next() < escalationChance) {
-          const grudgeGainMultiplier = grudgeGainTraitMultiplier(a.personalityTags) * grudgeGainTraitMultiplier(b.personalityTags);
-          nextRelationships = updateGrudge(
-            nextRelationships,
-            a.id,
-            b.id,
-            Math.round((1 + existingGrudge / 50) * grudgeGainMultiplier)
-          );
-        }
+        const grudgeGainMultiplier = grudgeGainTraitMultiplier(a.personalityTags) * grudgeGainTraitMultiplier(b.personalityTags);
+        const grudgeGain =
+          existingGrudge > 30 && rng.next() < escalationChance
+            ? Math.round((1 + existingGrudge / 50) * grudgeGainMultiplier)
+            : Math.max(1, Math.round(1 * grudgeGainMultiplier));
+        nextRelationships = updateGrudge(nextRelationships, a.id, b.id, grudgeGain);
       }
     }
   }
@@ -465,6 +504,8 @@ export function vetoDecision(season: Season, rng: RNG): Season {
         actorId: hoh.id,
       }),
     },
+    // 替补提名人跟最初被提名一样，是被 HOH 直接针对，一样要记怨恨
+    relationships: updateGrudge(season.relationships, replacementId, hoh.id, NOMINATION_GRUDGE_GAIN),
   };
 
   return replaceCurrentWeek(applyDailyNeeds(nextSeason), {
@@ -537,7 +578,10 @@ export function vote(season: Season, rng: RNG): Season {
     evictedId = countA > countB ? nomineesHg[0].id : nomineesHg[1].id;
   }
 
-  // 给被淘汰者记一笔"谁投了我"的记忆（供未来陪审团/剧情使用）
+  // 给被淘汰者记一笔"谁投了我"的记忆（供未来陪审团/剧情使用），
+  // 同时真的记一笔怨恨：没被淘汰的那位提名人会带着这份怨恨继续在房子里跟这些人打交道，
+  // 被淘汰的那位如果之后进了陪审团，这份怨恨也会影响陪审团最终投票
+  let nextRelationships = nextSeason.relationships;
   for (const v of votes) {
     nextMemories = {
       ...nextMemories,
@@ -547,10 +591,11 @@ export function vote(season: Season, rng: RNG): Season {
         actorId: v.voterId,
       }),
     };
+    nextRelationships = updateGrudge(nextRelationships, v.targetId, v.voterId, VOTE_AGAINST_GRUDGE_GAIN);
   }
 
   return replaceCurrentWeek(
-    applyDailyNeeds({ ...nextSeason, memories: nextMemories }),
+    applyDailyNeeds({ ...nextSeason, relationships: nextRelationships, memories: nextMemories }),
     { ...week, votes, evictedId, phase: 'eviction' }
   );
 }

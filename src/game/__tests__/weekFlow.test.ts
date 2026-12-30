@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Houseguest, Season } from '../types';
+import type { Houseguest, Season, WeekState } from '../types';
 import { getActiveHouseguests } from '../types';
 import { createSeededRng } from '../rng';
+import { trust } from '../relationships';
 import {
   evict,
   isFinalTwo,
@@ -458,6 +459,62 @@ describe('weekFlow: HOH 不能连续两周担任', () => {
         previousHohId = week.hohId;
       }
     }
+  });
+});
+
+function makeNominationWeekState(week: number, hohId: string): WeekState {
+  return {
+    week,
+    phase: 'nomination',
+    currentDay: 2,
+    hohId,
+    nominees: [],
+    vetoCompetitors: [],
+    vetoHolder: null,
+    vetoUsed: false,
+    vetoSavedId: null,
+    replacementNominee: null,
+    votes: [],
+    evictedId: null,
+    isDoubleEviction: false,
+    haveNotIds: [],
+    finalHohPart1WinnerId: null,
+    finalHohPart2WinnerId: null,
+  };
+}
+
+describe('weekFlow: HOH 任内自保社交——避免卸任后立刻被针对', () => {
+  it('提名完成后，HOH 会和提名席以外的在住房客提升信任值', () => {
+    const season = makeSeason(8);
+    const hohId = season.houseguests[0].id;
+    const seasonAtWeek1: Season = { ...season, currentWeek: 1, weeks: [makeNominationWeekState(1, hohId)] };
+    const rng = createSeededRng('hoh-campaign-seed-1');
+
+    const next = nominate(seasonAtWeek1, rng);
+    const nominees = next.weeks[0].nominees;
+    const bystander = getActiveHouseguests(next).find((h) => h.id !== hohId && !nominees.includes(h.id))!;
+
+    expect(trust(next.relationships, hohId, bystander.id)).toBeGreaterThan(50);
+  });
+
+  it('本季前几周（<=3 周）的自保效果比后期更强，帮助新科 HOH 不至于第二周就被盯上', () => {
+    const season = makeSeason(8);
+    const hohId = season.houseguests[0].id;
+    const seasonAtWeek1: Season = { ...season, currentWeek: 1, weeks: [makeNominationWeekState(1, hohId)] };
+    const seasonAtWeek5: Season = { ...season, currentWeek: 5, weeks: [makeNominationWeekState(5, hohId)] };
+
+    const rngSeed = 'hoh-campaign-week-compare';
+    const nextWeek1 = nominate(seasonAtWeek1, createSeededRng(rngSeed));
+    const nextWeek5 = nominate(seasonAtWeek5, createSeededRng(rngSeed));
+
+    // 两边 RNG 种子一致、起始状态只差 currentWeek，提名结果应该相同，这样比较信任增幅才公平
+    expect(nextWeek1.weeks[0].nominees).toEqual(nextWeek5.weeks[0].nominees);
+    const nominees = nextWeek1.weeks[0].nominees;
+    const bystander = getActiveHouseguests(nextWeek1).find((h) => h.id !== hohId && !nominees.includes(h.id))!;
+
+    const gainWeek1 = trust(nextWeek1.relationships, hohId, bystander.id) - 50;
+    const gainWeek5 = trust(nextWeek5.relationships, hohId, bystander.id) - 50;
+    expect(gainWeek1).toBeGreaterThan(gainWeek5);
   });
 });
 

@@ -127,6 +127,8 @@ export interface Alliance {
   /** active = 仍然存续；dissolved = 因背叛/信任崩盘已经名存实亡 */
   status: 'active' | 'dissolved';
   betrayals: AllianceBetrayalRecord[];
+  /** 每位成员是第几周加入的（创始成员记为 formedWeek）；旧存档没有这个字段时按 formedWeek 兜底 */
+  joinedWeek?: Record<string, number>;
 }
 
 export interface Vote {

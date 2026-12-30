@@ -1,17 +1,19 @@
 import type { Alliance, Houseguest, MemoryEventRecord, Relationship, WeekState } from '../types';
 import type { RNG } from '../rng';
-import { trust } from '../relationships';
+import { trust, grudge } from '../relationships';
 import { shareAlliance, scoreCandidateForNomination, type NominationContext } from './nomination';
 
 export interface VetoWeights {
   allianceLoyaltyWeight: number;
   trustWeight: number;
+  grudgeWeight: number;
   backlashWeight: number;
 }
 
 export const DEFAULT_VETO_WEIGHTS: VetoWeights = {
   allianceLoyaltyWeight: 0.4,
-  trustWeight: 0.25,
+  trustWeight: 0.2,
+  grudgeWeight: 0.2,
   backlashWeight: 0.35,
 };
 
@@ -62,6 +64,8 @@ function predictReplacement(context: VetoContext, savedCandidateId: string): str
 function computeUseScore(context: VetoContext, candidate: Houseguest, weights: VetoWeights): number {
   const isAlly = shareAlliance(context.vetoHolder.id, candidate.id, context.alliances) ? 1 : 0;
   const trustFactor = trust(context.relationships, context.vetoHolder.id, candidate.id) / 100;
+  // 对这位提名人积怨越深，Veto 得主越不愿意出手相救——哪怕两人表面上还算信任
+  const grudgeFactor = grudge(context.relationships, context.vetoHolder.id, candidate.id) / 100;
 
   const predictedReplacementId = predictReplacement(context, candidate.id);
   const replacementIsRisky =
@@ -73,6 +77,7 @@ function computeUseScore(context: VetoContext, candidate: Houseguest, weights: V
   return (
     weights.allianceLoyaltyWeight * isAlly +
     weights.trustWeight * trustFactor -
+    weights.grudgeWeight * grudgeFactor -
     weights.backlashWeight * backlashFactor
   );
 }

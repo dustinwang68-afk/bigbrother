@@ -128,7 +128,10 @@ function encounterEntry(
   let nextRelationships = updateTrust(relationships, a.id, b.id, trustDelta);
   let isTense = trustDelta <= 0;
 
-  if (existingGrudge > 30) {
+  // 注意：这里不再要求"已经有怨恨"才会累积怨恨——否则怨恨值永远困在 0（鸡生蛋问题），
+  // 实际上永远不会被用到。只要这次互动是"冷场/不愉快"（trustDelta <= 0），就至少留下一点小疙瘩；
+  // 已经有怨恨积累时，摩擦更容易火上浇油，涨得更快更猛。
+  if (isTense) {
     // 适应力/韧性越强，越不容易被一次摩擦激化成更深的仇怨
     const adaptabilityDamping = (a.adaptability + b.adaptability) / 600;
     const escalationChance = Math.max(
@@ -136,16 +139,12 @@ function encounterEntry(
       (0.3 + grudgeEscalationBonusFromTraits(a.personalityTags) + grudgeEscalationBonusFromTraits(b.personalityTags)) * 0.3 -
         adaptabilityDamping
     );
-    if (rng.next() < escalationChance) {
-      const grudgeGainMultiplier = grudgeGainTraitMultiplier(a.personalityTags) * grudgeGainTraitMultiplier(b.personalityTags);
-      nextRelationships = updateGrudge(
-        nextRelationships,
-        a.id,
-        b.id,
-        Math.round((1 + existingGrudge / 60) * grudgeGainMultiplier)
-      );
-      isTense = true;
-    }
+    const grudgeGainMultiplier = grudgeGainTraitMultiplier(a.personalityTags) * grudgeGainTraitMultiplier(b.personalityTags);
+    const grudgeGain =
+      existingGrudge > 30 && rng.next() < escalationChance
+        ? Math.round((1 + existingGrudge / 60) * grudgeGainMultiplier)
+        : Math.max(1, Math.round(0.5 * grudgeGainMultiplier));
+    nextRelationships = updateGrudge(nextRelationships, a.id, b.id, grudgeGain);
   }
 
   const pool = isTense ? ENCOUNTER_TENSE_ACTIVITIES : ENCOUNTER_WARM_ACTIVITIES;

@@ -29,12 +29,14 @@ function barColor(value: number, kind: 'trust' | 'grudge') {
 
 export function RelationshipsPage() {
   const { season } = useSeasonContext();
-  const houseguests = season.houseguests;
+  // 好感度页面只关心"目前还住在房子里"的人之间的关系：已出局/陪审团/冠亚军不再参与房内的提名、
+  // Veto、投票博弈，继续把他们混在列表里只会让列表越来越长、越来越没意义
+  const houseguests = useMemo(() => season.houseguests.filter((h) => h.status === 'active'), [season.houseguests]);
   const [viewerId, setViewerId] = useState<string | null>(null);
 
   const viewer = useMemo(() => {
     if (viewerId) return houseguests.find((h) => h.id === viewerId) ?? null;
-    return houseguests.find((h) => h.status === 'active') ?? houseguests[0] ?? null;
+    return houseguests[0] ?? null;
   }, [viewerId, houseguests]);
 
   if (houseguests.length < 2) {
