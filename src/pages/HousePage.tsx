@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useSeasonContext } from './SeasonLayout';
 import { EmptyState } from '../components/EmptyState';
 import { getCurrentWeekState, type ActivityLogEntry, type Houseguest, type Relationship, type Season } from '../game/types';
 import { FLOORS, ROOMS, HAVE_NOT_ROOM_ID, DEFAULT_ROOM_ID, WANDERABLE_ROOM_IDS, getRoom } from '../game/house';
 import { runHouseLiveTick } from '../game/houseLive';
+
+// three.js 体积不小，单独拆成一个异步 chunk：不进房屋页就不用加载这部分
+const HouseScene3D = lazy(() => import('../components/HouseScene3D').then((m) => ({ default: m.HouseScene3D })));
 import { evolveAlliances } from '../game/alliances';
 import { createSeededRng } from '../game/rng';
 import { canAdvanceWeek, getNextWeekAction } from '../game/weekAdvance';
@@ -332,60 +335,16 @@ export function HousePage() {
       </div>
 
       <div
-        className="relative mx-auto overflow-hidden rounded-2xl border-2 border-amber-200/30 bg-[#f1e7d6]"
+        className="relative mx-auto touch-none overflow-hidden rounded-2xl border-2 border-amber-200/30 bg-[#12121c]"
         style={{ width: '100%', aspectRatio: `${floorDef.width} / ${floorDef.height}` }}
       >
-        {roomsOnThisFloor.map((room) => (
-          <div
-            key={room.id}
-            className={`absolute border border-black/20 ${
-              room.isHaveNotRoom ? 'bg-rose-900/20' : room.name === '走廊' ? 'bg-black/5' : 'bg-white/10'
-            }`}
-            style={{
-              left: `${(room.rect.x / floorDef.width) * 100}%`,
-              top: `${(room.rect.y / floorDef.height) * 100}%`,
-              width: `${(room.rect.w / floorDef.width) * 100}%`,
-              height: `${(room.rect.h / floorDef.height) * 100}%`,
-            }}
-          >
-            <span className="absolute left-1 top-1 rounded bg-black/30 px-1 text-[10px] text-white/80">
-              {room.name}
-            </span>
-            <div className="flex h-full w-full flex-wrap content-end items-end justify-center gap-1.5 p-1 pt-4">
-              {(byRoom.get(room.id) ?? []).map((h) => {
-                const worstStat = Math.min(h.mood, h.satiety);
-                const dotColor = worstStat < 30 ? 'bg-red-500' : worstStat < 60 ? 'bg-yellow-400' : 'bg-green-500';
-                return (
-                  <div key={h.id} className="flex flex-col items-center" style={{ width: 34 }}>
-                    <div className="relative">
-                      <div
-                        title={`${h.name} · 心情${h.mood} 饱腹${h.satiety}${h.isHaveNot ? ' · 贫民' : ''}`}
-                        className={`flex h-7 w-7 items-center justify-center overflow-hidden rounded-full border-2 text-[10px] font-medium ${
-                          h.isHaveNot ? 'border-rose-400' : week?.hohId === h.id ? 'border-amber-300' : 'border-white/40'
-                        } bg-brand-dark`}
-                      >
-                        {h.avatarDataUrl ? (
-                          <img src={h.avatarDataUrl} alt={h.name} className="h-full w-full object-cover" />
-                        ) : (
-                          initials(h.name)
-                        )}
-                      </div>
-                      <span
-                        className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border border-black/40 ${dotColor}`}
-                      />
-                    </div>
-                    <span className="mt-0.5 max-w-[34px] truncate text-center text-[9px] leading-tight text-white/70">
-                      {h.name}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+        <Suspense fallback={<div className="flex h-full w-full items-center justify-center text-xs text-white/40">加载 3D 场景中…</div>}>
+          <HouseScene3D floorDef={floorDef} rooms={roomsOnThisFloor} occupantsByRoom={byRoom} hohId={week?.hohId ?? null} />
+        </Suspense>
       </div>
+      <p className="mb-2 mt-1.5 px-1 text-[10px] text-white/30">拖动可以转视角、双指/滚轮缩放——像模拟人生的俯视镜头一样逛逛这层楼</p>
 
-      <div className="mb-2 mt-3 flex items-center gap-3 px-1 text-[10px] text-white/40">
+      <div className="mb-2 mt-1 flex items-center gap-3 px-1 text-[10px] text-white/40">
         <span className="flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-green-500" /> 状态良好
         </span>
@@ -394,6 +353,12 @@ export function HousePage() {
         </span>
         <span className="flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-red-500" /> 心情/饱腹过低
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-amber-400" /> HOH
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-rose-400" /> 贫民
         </span>
       </div>
 
